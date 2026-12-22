@@ -1,0 +1,40 @@
+# zenX Fraud Guard
+
+Credit-card fraud detection for Zen Cart 2.2.x. Every new checkout order is
+risk-scored; high-risk orders can auto-move to **Held for Review**, shipping
+labels are blocked while held, and staff work a review queue in
+**Tools > zenX Fraud Guard**.
+
+## Signals scored
+- Payment gateway held the charge for review (status / history / Authorize.Net)
+- AVS mismatch or partial match, CVV mismatch (when the gateway stores them)
+- Blocklist match (email, IP, phone, delivery ZIP)
+- Billing vs delivery ZIP / state / name mismatch
+- Brand-new account, first order over a threshold, high-value order, guest checkout
+- Velocity (many orders from one email/IP in a window)
+- Duplicate total recently (possible card testing)
+- Same card last-4 used under a different email
+- Disposable email domain; free email on a high-value order
+
+Every rule's points and every threshold is configurable; 0 points disables a rule.
+
+## Admin (tabbed)
+- **Review Queue** - open flags with reasons; Clear (release Held -> Processing),
+  Confirm fraud (stay held + optional blocklist), Hold, Re-score
+- **Rules** - enable, auto-hold, alerts, points, thresholds, exempt payment codes
+- **Blocklist** - email / IP / phone / ZIP
+- **Scan Orders** - score recent orders (flag only, never moves old orders)
+- **Audit Log** - every evaluation, review, rule change
+- **Help**
+
+## Shipping labels
+With zenX Shipping Labels, label/freight creation is blocked on
+**Held for Review** orders and orders with an open HIGH flag, until the flag
+is cleared and the order released to Processing.
+
+## Notes
+- POS / in-store payment methods are exempt by default.
+- Clearing a flag here does not release a gateway hold - approve/void in the
+  gateway panel too.
+- Fraud Guard is a warning system, not proof. Verify by phone when unsure.
+- GPL v2. Data tables are kept on uninstall.
