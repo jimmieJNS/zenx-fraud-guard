@@ -102,61 +102,174 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $s = ZenxFraudGuardManager::settings();
 $t = ZenxFraudGuardManager::tables();
-$counts = ['open' => 0, 'high' => 0, 'cleared' => 0, 'confirmed' => 0];
+$counts = ['open' => 0, 'high' => 0, 'medium' => 0, 'cleared' => 0, 'confirmed' => 0, 'blocked' => 0];
 $r = $db->Execute("SELECT status, level, COUNT(*) AS c FROM " . $t['flags'] . " GROUP BY status, level");
 while (!$r->EOF) {
     if ($r->fields['status'] === 'open') {
         $counts['open'] += (int)$r->fields['c'];
         if ($r->fields['level'] === 'high') $counts['high'] += (int)$r->fields['c'];
+        if ($r->fields['level'] === 'medium') $counts['medium'] += (int)$r->fields['c'];
     } elseif (isset($counts[$r->fields['status']])) {
         $counts[$r->fields['status']] += (int)$r->fields['c'];
     }
     $r->MoveNext();
 }
+$rb = $db->Execute("SELECT COUNT(*) AS c FROM " . $t['blocklist']);
+$counts['blocked'] = $rb->EOF ? 0 : (int)$rb->fields['c'];
 $token = htmlspecialchars((string)($_SESSION['securityToken'] ?? ''), ENT_QUOTES, 'UTF-8');
 ?>
 <?php require DIR_WS_INCLUDES . 'admin_html_head.php'; ?>
 <style>
-.zenx-fg{max-width:1400px;padding:18px 22px 90px}
-.zenx-fg h1{font-weight:700;margin-top:0}
-.zenx-fg .zfg-sub{opacity:.8;margin:0 0 10px;max-width:980px}
-.zenx-fg .zfg-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0;position:sticky;top:0;z-index:30;padding:10px 0;background:#f4f6f9}
-body.zenx-admin-skin.zenx-dark .zenx-fg .zfg-tabs{background:#161b22}
-.zenx-fg .zfg-tabs a{padding:11px 26px;font-size:16px;font-weight:700;border-radius:999px;border:2px solid #b42318;color:#b42318;background:#fff;text-decoration:none}
-.zenx-fg .zfg-tabs a.active{background:#b42318;color:#fff}
-body.zenx-admin-skin.zenx-dark .zenx-fg .zfg-tabs a{background:#1e242e;color:#f0a49c;border-color:#f0a49c}
-body.zenx-admin-skin.zenx-dark .zenx-fg .zfg-tabs a.active{background:#b42318;color:#fff}
-.zenx-fg .zfg-card{background:#fff;border:1px solid #dbe3ec;border-radius:12px;padding:16px 18px;margin:14px 0;color:#1c2733}
-body.zenx-admin-skin.zenx-dark .zenx-fg .zfg-card{background:#1e242e;border-color:#39424f;color:#e8edf3}
-.zenx-fg table{width:100%;border-collapse:collapse}
-.zenx-fg th,.zenx-fg td{padding:8px;border-bottom:1px solid #dbe3ec;text-align:left;vertical-align:top}
-body.zenx-admin-skin.zenx-dark .zenx-fg th,body.zenx-admin-skin.zenx-dark .zenx-fg td{border-color:#39424f}
-.zenx-fg .badge{display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;color:#fff}
+/* zenX Fraud Guard v1.0.1 admin layout (Quote-to-Order style): pill tabs,
+   stat cards, label-left setting rows, sticky save bar, explicit dark mode. */
+.zenx-fg{--fg-card:#fff;--fg-text:#1c2733;--fg-muted:#5b6b7d;--fg-border:#dbe3ec;
+ --fg-soft:#f4f6f9;--fg-input:#fff;--fg-accent:#b42318;--fg-accent-text:#b42318;
+ --fg-link:#175cd3;--fg-note:#fff4e5;--fg-note-text:#7a2e0e;--fg-note-border:#f0c36d;
+ max-width:1400px;padding:18px 22px 90px;color:var(--fg-text)}
+body.zenx-admin-skin.zenx-dark .zenx-fg,body.zenx-dark .zenx-fg,
+[data-bs-theme="dark"] .zenx-fg,body.dark .zenx-fg{
+ --fg-card:#1e242e;--fg-text:#e8edf3;--fg-muted:#9aa7b5;--fg-border:#39424f;
+ --fg-soft:#161b22;--fg-input:#161b22;--fg-accent-text:#f0a49c;--fg-link:#8fc1f0;
+ --fg-note:#3a2f14;--fg-note-text:#fcd34d;--fg-note-border:#8a6d1f}
+.zenx-fg *{box-sizing:border-box}
+.zenx-fg h1{font-weight:700;margin:0 0 4px;color:var(--fg-text)}
+.zenx-fg h2,.zenx-fg h3{color:var(--fg-text)}
+.zenx-fg a{color:var(--fg-link)}
+.zenx-fg .zfg-ver{display:inline-block;vertical-align:4px;margin-left:10px;padding:2px 11px;
+ border-radius:999px;background:#e8eef5;color:#1b3a5c;font-size:13px;font-weight:700}
+body.zenx-admin-skin.zenx-dark .zenx-fg .zfg-ver,body.zenx-dark .zenx-fg .zfg-ver,
+[data-bs-theme="dark"] .zenx-fg .zfg-ver,body.dark .zenx-fg .zfg-ver{background:#2c3846;color:#c7d5e4}
+.zenx-fg .zfg-sub{color:var(--fg-muted);margin:0 0 12px;max-width:980px}
+.zenx-fg .zfg-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0 4px}
+.zenx-fg .zfg-stat{display:block;background:var(--fg-card);border:1px solid var(--fg-border);
+ border-top:4px solid #667085;border-radius:12px;padding:12px 16px;text-decoration:none;color:var(--fg-text)}
+.zenx-fg .zfg-stat:hover{text-decoration:none;border-color:var(--fg-accent-text)}
+.zenx-fg .zfg-stat .n{display:block;font-size:30px;font-weight:800;line-height:1.1;color:var(--fg-text)}
+.zenx-fg .zfg-stat .l{display:block;color:var(--fg-muted);font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+.zenx-fg .zfg-stat.s-open{border-top-color:#b42318}.zenx-fg .zfg-stat.s-high{border-top-color:#7a271a}
+.zenx-fg .zfg-stat.s-medium{border-top-color:#b54708}.zenx-fg .zfg-stat.s-cleared{border-top-color:#027a48}
+.zenx-fg .zfg-stat.s-confirmed{border-top-color:#363f72}.zenx-fg .zfg-stat.s-blocked{border-top-color:#363f72}
+.zenx-fg .zfg-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0;position:sticky;top:0;z-index:30;
+ padding:10px 0;background:var(--fg-soft)}
+.zenx-fg .zfg-tabs a{padding:11px 26px;font-size:16px;font-weight:700;border-radius:999px;
+ border:2px solid var(--fg-accent-text);color:var(--fg-accent-text);background:var(--fg-card);text-decoration:none}
+.zenx-fg .zfg-tabs a:hover{text-decoration:none;filter:brightness(.97)}
+.zenx-fg .zfg-tabs a.active{background:var(--fg-accent);border-color:var(--fg-accent);color:#fff}
+.zenx-fg .zfg-tabs a:focus-visible,.zenx-fg button:focus-visible,.zenx-fg .zfg-chip:focus-visible{
+ outline:3px solid var(--fg-link);outline-offset:2px}
+.zenx-fg .zfg-card{background:var(--fg-card);border:1px solid var(--fg-border);border-radius:12px;
+ padding:16px 18px;margin:14px 0;color:var(--fg-text);box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.zenx-fg .zfg-card h2{margin-top:0}
+.zenx-fg .zfg-note{background:var(--fg-note);color:var(--fg-note-text);border:1px solid var(--fg-note-border);
+ border-radius:10px;padding:11px 14px;margin:12px 0;font-weight:600}
+.zenx-fg .zfg-chips{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 14px}
+.zenx-fg .zfg-chip{display:inline-flex;gap:7px;align-items:center;padding:7px 16px;border-radius:999px;
+ border:2px solid var(--fg-accent-text);color:var(--fg-accent-text);background:var(--fg-card);
+ font-weight:700;text-decoration:none;font-size:14px}
+.zenx-fg .zfg-chip:hover{text-decoration:none}
+.zenx-fg .zfg-chip.active{background:var(--fg-accent);border-color:var(--fg-accent);color:#fff}
+.zenx-fg .zfg-chip .c{background:rgba(127,127,127,.22);border-radius:999px;padding:0 8px;font-size:12px}
+.zenx-fg .zfg-toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:0 0 12px}
+.zenx-fg .zfg-toolbar .grow{flex:1 1 260px}
+.zenx-fg .zfg-toolbar label{margin-top:0}
+.zenx-fg .zfg-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.zenx-fg table{width:100%;border-collapse:collapse;min-width:860px}
+.zenx-fg th,.zenx-fg td{padding:9px 8px;border-bottom:1px solid var(--fg-border);
+ text-align:left;vertical-align:top;color:var(--fg-text)}
+.zenx-fg th{color:var(--fg-muted);font-size:13px;text-transform:uppercase;letter-spacing:.03em}
+.zenx-fg .badge{display:inline-block;padding:2px 11px;border-radius:999px;font-weight:700;color:#fff;white-space:nowrap;margin:1px 0}
 .zenx-fg .b-high{background:#b42318}.zenx-fg .b-medium{background:#b54708}.zenx-fg .b-low{background:#027a48}
 .zenx-fg .b-open{background:#b42318}.zenx-fg .b-cleared{background:#027a48}.zenx-fg .b-confirmed{background:#363f72}
-.zenx-fg input,.zenx-fg select{padding:7px;border-radius:8px;border:1px solid #b9c4d0}
-body.zenx-admin-skin.zenx-dark .zenx-fg input,body.zenx-admin-skin.zenx-dark .zenx-fg select{background:#161b22;color:#e8edf3;border-color:#39424f}
-.zenx-fg button{padding:8px 16px;border-radius:999px;border:0;font-weight:700;cursor:pointer;background:#2b6cb0;color:#fff}
-.zenx-fg button.danger{background:#b42318}.zenx-fg button.good{background:#027a48}.zenx-fg button.grey{background:#667085}
-.zenx-fg .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
-.zenx-fg label{display:block;font-weight:600;margin:8px 0 3px}
-.zenx-fg .hint{opacity:.75;font-size:13px}
+.zenx-fg .b-type{background:#e8eef5;color:#1b3a5c}
+body.zenx-admin-skin.zenx-dark .zenx-fg .b-type,body.zenx-dark .zenx-fg .b-type,
+[data-bs-theme="dark"] .zenx-fg .b-type,body.dark .zenx-fg .b-type{background:#2c3846;color:#c7d5e4}
+.zenx-fg input[type="text"],.zenx-fg input[type="search"],.zenx-fg input[type="number"],
+.zenx-fg input[type="email"],.zenx-fg select,.zenx-fg textarea{padding:8px 10px;border-radius:8px;
+ border:1px solid var(--fg-border);background:var(--fg-input);color:var(--fg-text);max-width:100%}
+.zenx-fg input[type="checkbox"]{width:18px;height:18px;vertical-align:-3px;cursor:pointer}
+.zenx-fg button{padding:9px 18px;border-radius:999px;border:0;font-weight:700;cursor:pointer;
+ background:#2b6cb0;color:#fff;margin:2px 0}
+.zenx-fg button:hover{filter:brightness(1.08)}
+.zenx-fg button.danger{background:#b42318}.zenx-fg button.good{background:#027a48}
+.zenx-fg button.grey{background:#667085}.zenx-fg button.pill-outline{background:var(--fg-card);
+ color:var(--fg-accent-text);border:2px solid var(--fg-accent-text);padding:7px 16px}
+.zenx-fg label{display:block;font-weight:600;margin:8px 0 3px;color:var(--fg-text)}
+.zenx-fg label.zfg-check{font-weight:600;cursor:pointer}
+.zenx-fg .hint{color:var(--fg-muted);font-size:13px}
+.zenx-fg .zfg-count{color:var(--fg-muted);font-weight:600;margin:8px 0}
+.zenx-fg .zfg-empty{color:var(--fg-muted);padding:14px 8px;font-weight:600}
+.zenx-fg .zfg-actions form{margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed var(--fg-border)}
+.zenx-fg .zfg-actions form:last-child{border-bottom:0;margin-bottom:0;padding-bottom:0}
+.zenx-fg .zfg-actions input[type="text"]{width:230px}
+.zenx-fg .zfg-reasons{margin:0;padding-left:18px}
+.zenx-fg .zfg-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.zenx-fg .zfg-two>.zfg-card{margin:0}
+/* Rules: Quote-style sections + label-left rows */
+.zenx-fg .zfg-set-section{border:1px solid var(--fg-border);border-radius:12px;margin:12px 0;background:var(--fg-card)}
+.zenx-fg .zfg-set-section>summary{cursor:pointer;padding:14px 16px;list-style:none;color:var(--fg-text)}
+.zenx-fg .zfg-set-section>summary::-webkit-details-marker{display:none}
+.zenx-fg .zfg-set-section>summary:before{content:"▸";display:inline-block;margin-right:8px;
+ color:var(--fg-accent-text);font-weight:700}
+.zenx-fg .zfg-set-section[open]>summary:before{content:"▾"}
+.zenx-fg .zfg-set-title{font-size:17px;font-weight:700;color:var(--fg-text)}
+.zenx-fg .zfg-set-badge{display:inline-block;margin-left:10px;padding:1px 10px;border-radius:999px;
+ background:#e8eef5;color:#1b3a5c;font-size:12px;font-weight:700;vertical-align:2px}
+body.zenx-admin-skin.zenx-dark .zenx-fg .zfg-set-badge,body.zenx-dark .zenx-fg .zfg-set-badge,
+[data-bs-theme="dark"] .zenx-fg .zfg-set-badge,body.dark .zenx-fg .zfg-set-badge{background:#2c3846;color:#c7d5e4}
+.zenx-fg .zfg-set-help{display:block;margin:4px 0 0 22px;color:var(--fg-muted);font-size:13px}
+.zenx-fg .zfg-set-body{padding:2px 16px 14px}
+.zenx-fg .zfg-set-row{display:grid;grid-template-columns:minmax(220px,360px) 1fr;gap:8px 22px;
+ padding:11px 0;border-bottom:1px solid var(--fg-border);align-items:start}
+.zenx-fg .zfg-set-row:last-child{border-bottom:0}
+.zenx-fg .zfg-set-label label{margin:6px 0 2px}
+.zenx-fg .zfg-set-label .help{display:block;color:var(--fg-muted);font-size:13px;font-weight:400}
+.zenx-fg .zfg-set-key{display:block;color:var(--fg-muted);font-size:11px;font-family:monospace;margin-top:2px;word-break:break-all}
+.zenx-fg .zfg-set-default{display:block;color:var(--fg-muted);font-size:12px;margin-top:4px}
+.zenx-fg .zfg-set-field input[type="text"]{width:100%;max-width:460px}
+.zenx-fg .zfg-savebar{position:sticky;bottom:0;z-index:20;display:flex;gap:14px;align-items:center;
+ justify-content:space-between;flex-wrap:wrap;background:var(--fg-card);
+ border-top:2px solid var(--fg-border);padding:12px 4px;margin-top:14px}
+.zenx-fg .zfg-dirty{color:var(--fg-muted);font-weight:600}
+.zenx-fg .zfg-savebar.dirty-on{border-top-color:#d97706}
+.zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#b45309}
+body.zenx-admin-skin.zenx-dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty,
+body.zenx-dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty,
+[data-bs-theme="dark"] .zenx-fg .zfg-savebar.dirty-on .zfg-dirty,
+body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
+@media (max-width:760px){
+ .zenx-fg{padding:12px 10px 70px}
+ .zenx-fg .zfg-tabs a{padding:9px 16px;font-size:15px}
+ .zenx-fg .zfg-set-row{grid-template-columns:1fr;gap:2px}
+ .zenx-fg .zfg-set-help{margin-left:0}
+ .zenx-fg .zfg-set-body{padding:2px 10px 12px}
+ .zenx-fg .zfg-actions input[type="text"]{width:100%}
+}
+@media print{
+ .zenx-fg .zfg-tabs,.zenx-fg button,.zenx-fg .zfg-toolbar{display:none!important}
+ .zenx-fg .zfg-card{background:#fff!important;color:#000!important}
+}
 </style>
 </head>
 <body>
 <?php require DIR_WS_INCLUDES . 'header.php'; ?>
 <div class="zenx-fg">
-<h1>zenX Fraud Guard</h1>
+<h1>zenX Fraud Guard<span class="zfg-ver">v1.0.1</span></h1>
 <p class="zfg-sub">Every new checkout order is risk-scored. High-risk orders
 <?php echo ($s['auto_hold_high'] === '1') ? 'move to <strong>Held for Review</strong> automatically' : 'are flagged (auto-hold is off)'; ?>.
-<strong>Shipping labels are blocked on Held for Review orders until released to Processing.</strong>
-Open flags: <strong><?php echo $counts['open']; ?></strong> (<?php echo $counts['high']; ?> high) ·
-Cleared: <?php echo $counts['cleared']; ?> · Confirmed fraud: <?php echo $counts['confirmed']; ?></p>
-<div class="zfg-tabs">
+<strong>Shipping labels are blocked on Held for Review orders and open HIGH flags until cleared and released to Processing.</strong></p>
+<div class="zfg-stats">
+<a class="zfg-stat s-open" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=open'); ?>"><span class="n"><?php echo $counts['open']; ?></span><span class="l">Open flags</span></a>
+<a class="zfg-stat s-high" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=open'); ?>"><span class="n"><?php echo $counts['high']; ?></span><span class="l">Open high</span></a>
+<a class="zfg-stat s-medium" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=open'); ?>"><span class="n"><?php echo $counts['medium']; ?></span><span class="l">Open medium</span></a>
+<a class="zfg-stat s-cleared" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=cleared'); ?>"><span class="n"><?php echo $counts['cleared']; ?></span><span class="l">Cleared legit</span></a>
+<a class="zfg-stat s-confirmed" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=confirmed'); ?>"><span class="n"><?php echo $counts['confirmed']; ?></span><span class="l">Confirmed fraud</span></a>
+<a class="zfg-stat s-blocked" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=blocklist'); ?>"><span class="n"><?php echo $counts['blocked']; ?></span><span class="l">Blocklisted</span></a>
+</div>
+<nav class="zfg-tabs">
 <?php foreach (['queue' => 'Review Queue (' . $counts['open'] . ')', 'rules' => 'Rules', 'blocklist' => 'Blocklist', 'scan' => 'Scan Orders', 'audit' => 'Audit Log', 'help' => 'Help'] as $k => $label) { ?>
 <a class="<?php echo $tab === $k ? 'active' : ''; ?>" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=' . $k); ?>"><?php echo zfg_e($label); ?></a>
 <?php } ?>
-</div>
+</nav>
 
 <?php if ($tab === 'queue') {
     $filter = (string)($_GET['status'] ?? 'open');
@@ -170,49 +283,61 @@ Cleared: <?php echo $counts['cleared']; ?> · Confirmed fraud: <?php echo $count
     $rows = $db->Execute("SELECT f.*, o.customers_name, o.orders_status, o.date_purchased, o.payment_method"
         . " FROM " . $t['flags'] . " f LEFT JOIN " . TABLE_ORDERS . " o ON o.orders_id = f.orders_id"
         . " WHERE " . $where . " ORDER BY FIELD(f.level,'high','medium','low'), f.score DESC, f.orders_id DESC LIMIT 200");
+    $chipCounts = ['open' => $counts['open'], 'cleared' => $counts['cleared'],
+        'confirmed' => $counts['confirmed'],
+        'all' => $counts['open'] + $counts['cleared'] + $counts['confirmed']];
 ?>
+<div class="zfg-chips">
+<?php foreach (['open' => 'Open', 'cleared' => 'Cleared', 'confirmed' => 'Confirmed fraud', 'all' => 'All'] as $st => $stLabel) { ?>
+<a class="zfg-chip<?php echo $filter === $st ? ' active' : ''; ?>"
+ href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=' . $st . ($q !== '' ? '&q=' . urlencode($q) : '')); ?>"><?php echo $stLabel; ?> <span class="c"><?php echo $chipCounts[$st]; ?></span></a>
+<?php } ?>
+</div>
 <div class="zfg-card">
-<form method="get">
+<form method="get" class="zfg-toolbar">
 <input type="hidden" name="cmd" value="zenx_fraud_guard"><input type="hidden" name="tab" value="queue">
-<select name="status">
-<?php foreach (['open', 'cleared', 'confirmed', 'all'] as $st) { ?>
-<option value="<?php echo $st; ?>" <?php echo $filter === $st ? 'selected' : ''; ?>><?php echo ucfirst($st); ?></option>
-<?php } ?></select>
-<input type="search" name="q" value="<?php echo zfg_e($q); ?>" placeholder="Order #, name or email">
+<input type="hidden" name="status" value="<?php echo zfg_e($filter); ?>">
+<div class="grow"><label for="zfgQ">Search queue</label>
+<input type="search" id="zfgQ" name="q" value="<?php echo zfg_e($q); ?>" placeholder="Order #, name or email" style="width:100%"></div>
+<div><label for="zfgLevel">Risk level (on this page)</label>
+<select id="zfgLevel" data-zfg-level><option value="">All levels</option>
+<option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
 <button type="submit">Search</button>
+<?php if ($q !== '') { ?><a class="zfg-chip" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=' . $filter); ?>">Clear search</a><?php } ?>
 </form>
-<table><tr><th>Order</th><th>Risk</th><th>Customer</th><th>Reasons</th><th>Review</th></tr>
-<?php if ($rows->EOF) { ?><tr><td colspan="5">No flags here. Clean.</td></tr><?php }
+<p class="zfg-count" data-zfg-count aria-live="polite"></p>
+<div class="zfg-table-wrap"><table><thead><tr><th>Order</th><th>Risk</th><th>Customer</th><th>Reasons</th><th>Review</th></tr></thead><tbody>
+<?php if ($rows->EOF) { ?><tr><td colspan="5" class="zfg-empty">No flags here. Clean.</td></tr><?php }
 while (!$rows->EOF) {
     $f = $rows->fields;
     $reasons = json_decode((string)$f['reasons'], true) ?: [];
 ?>
-<tr>
+<tr data-zfg-row data-level="<?php echo zfg_e($f['level']); ?>">
 <td><strong>#<?php echo (int)$f['orders_id']; ?></strong><br><?php echo zfg_e($f['date_purchased']); ?><br>
 $<?php echo number_format((float)$f['order_total'], 2); ?><br><?php echo zfg_e($f['payment_method']); ?><br>
 <a href="<?php echo zen_href_link(FILENAME_ORDERS, 'oID=' . (int)$f['orders_id'] . '&action=edit'); ?>">Open order</a></td>
 <td><span class="badge b-<?php echo zfg_e($f['level']); ?>"><?php echo strtoupper(zfg_e($f['level'])); ?> <?php echo (int)$f['score']; ?></span><br>
 <span class="badge b-<?php echo zfg_e($f['status']); ?>"><?php echo zfg_e($f['status']); ?></span></td>
 <td><?php echo zfg_e($f['customers_name']); ?><br><?php echo zfg_e($f['customers_email']); ?><br><?php echo zfg_e($f['ip_address']); ?></td>
-<td><ul style="margin:0;padding-left:18px">
+<td><ul class="zfg-reasons">
 <?php foreach ($reasons as $x) { ?><li><?php echo zfg_e($x['label']); ?> (+<?php echo (int)$x['points']; ?>)</li><?php } ?>
 </ul>
 <?php if ($f['reviewed_by'] !== '') { ?><div class="hint">Reviewed by <?php echo zfg_e($f['reviewed_by']); ?>
 <?php echo zfg_e($f['reviewed_at']); ?> <?php echo zfg_e($f['review_note']); ?></div><?php } ?></td>
-<td>
+<td class="zfg-actions">
 <?php if ($f['status'] === 'open') { ?>
-<form method="post" style="margin-bottom:8px">
+<form method="post">
 <input type="hidden" name="securityToken" value="<?php echo $token; ?>">
 <input type="hidden" name="orders_id" value="<?php echo (int)$f['orders_id']; ?>">
-<input type="text" name="note" placeholder="Note (e.g. called customer, OK)" style="width:220px"><br>
-<label style="font-weight:400"><input type="checkbox" name="release" value="1" checked> Release Held → Processing</label>
+<input type="text" name="note" placeholder="Note (e.g. called customer, OK)"><br>
+<label class="zfg-check"><input type="checkbox" name="release" value="1" checked> Release Held → Processing</label>
 <button class="good" name="zfg_action" value="clear">Clear - it's legit</button>
 </form>
-<form method="post" style="margin-bottom:8px">
+<form method="post" data-confirm="Confirm order #<?php echo (int)$f['orders_id']; ?> as fraud? It stays held and must not ship.">
 <input type="hidden" name="securityToken" value="<?php echo $token; ?>">
 <input type="hidden" name="orders_id" value="<?php echo (int)$f['orders_id']; ?>">
-<input type="text" name="note" placeholder="Note" style="width:220px"><br>
-<label style="font-weight:400"><input type="checkbox" name="block_email" value="1" checked> Blocklist email + IP</label>
+<input type="text" name="note" placeholder="Note"><br>
+<label class="zfg-check"><input type="checkbox" name="block_email" value="1" checked> Blocklist email + IP</label>
 <button class="danger" name="zfg_action" value="confirm">Confirm fraud - do not ship</button>
 </form>
 <form method="post">
@@ -230,124 +355,334 @@ $<?php echo number_format((float)$f['order_total'], 2); ?><br><?php echo zfg_e($
 <?php } ?>
 </td></tr>
 <?php $rows->MoveNext(); } ?>
-</table></div>
+</tbody></table></div>
+<p class="zfg-empty" data-zfg-noresults hidden>No orders at that risk level on this page.</p>
+</div>
 
 <?php } elseif ($tab === 'rules') {
-    $labels = [
-        'medium_threshold' => 'Medium risk at score', 'high_threshold' => 'High risk at score',
-        'held_status_id' => 'Held status ID (0 = find "Held for Review")',
-        'release_status_id' => 'Release status ID (0 = find "Processing")',
-        'alert_email' => 'Alert email (blank = store owner)',
-        'alert_min_level' => 'Alert at level (medium/high)',
-        'pts_gateway_held' => 'Gateway held for review points',
-        'pts_avs_mismatch' => 'AVS mismatch points', 'pts_avs_partial' => 'AVS partial points',
-        'pts_cvv_mismatch' => 'CVV mismatch points', 'pts_blocklist' => 'Blocklist match points',
-        'pts_bill_ship_postcode' => 'Billing/delivery ZIP differ points',
-        'pts_bill_ship_state' => 'Billing/delivery state differ points',
-        'pts_bill_ship_name' => 'Billing/delivery name differ points',
-        'pts_new_account' => 'New account points', 'new_account_hours' => 'New account window (hours)',
-        'pts_first_order_high' => 'First order high-value points',
-        'first_order_amount' => 'First order amount ($)',
-        'pts_high_value' => 'High-value order points', 'high_value_amount' => 'High-value amount ($)',
-        'pts_guest' => 'Guest checkout points',
-        'pts_velocity' => 'Velocity points', 'velocity_count' => 'Velocity order count',
-        'velocity_hours' => 'Velocity window (hours)',
-        'pts_duplicate' => 'Duplicate total points', 'duplicate_hours' => 'Duplicate window (hours)',
-        'pts_same_card_diff_email' => 'Same card, other email points',
-        'pts_disposable_email' => 'Disposable email points',
-        'pts_free_email_high' => 'Free email + high value points',
-        'scan_days_default' => 'Default scan days',
-        'exempt_payment_codes' => 'Exempt payment module codes (comma list)',
+    $defaults = ZenxFraudGuardManager::defaults();
+    // key => [label, help]  (labels/help left, field right, Quote style)
+    $fields = [
+        'medium_threshold' => ['Medium risk at score', 'Score at or above this is flagged medium.'],
+        'high_threshold' => ['High risk at score', 'Score at or above this is high: auto-held (if on) and labels blocked.'],
+        'held_status_id' => ['Held status ID', '0 = find the status named "Held for Review".'],
+        'release_status_id' => ['Release status ID', '0 = find the status named "Processing".'],
+        'alert_email' => ['Alert email', 'Blank = store owner email.'],
+        'alert_min_level' => ['Alert at level', 'Email alerts start at this risk level.'],
+        'pts_gateway_held' => ['Gateway held for review points', 'Payment gateway held the charge for review.'],
+        'pts_avs_mismatch' => ['AVS mismatch points', 'Billing ZIP/address did not match the card.'],
+        'pts_avs_partial' => ['AVS partial points', 'Only part of the AVS check matched.'],
+        'pts_cvv_mismatch' => ['CVV mismatch points', 'Card security code did not match.'],
+        'pts_same_card_diff_email' => ['Same card, other email points', 'Same card last-4 seen under a different email.'],
+        'pts_blocklist' => ['Blocklist match points', 'Email, IP, phone or ZIP is on the Blocklist tab.'],
+        'pts_bill_ship_postcode' => ['Billing/delivery ZIP differ points', 'Often a gift or job site - verify, do not assume fraud.'],
+        'pts_bill_ship_state' => ['Billing/delivery state differ points', ''],
+        'pts_bill_ship_name' => ['Billing/delivery name differ points', ''],
+        'pts_disposable_email' => ['Disposable email points', 'Throwaway email domain.'],
+        'pts_free_email_high' => ['Free email + high value points', 'Free email provider on a high-value order.'],
+        'pts_guest' => ['Guest checkout points', 'No account was created.'],
+        'pts_new_account' => ['New account points', 'Account created inside the window below.'],
+        'new_account_hours' => ['New account window (hours)', ''],
+        'pts_first_order_high' => ['First order high-value points', 'First order at or above the amount below.'],
+        'first_order_amount' => ['First order amount ($)', ''],
+        'pts_high_value' => ['High-value order points', 'Order at or above the amount below.'],
+        'high_value_amount' => ['High-value amount ($)', ''],
+        'pts_velocity' => ['Velocity points', 'Many orders from one email/IP inside the window.'],
+        'velocity_count' => ['Velocity order count', 'Orders inside the window that trigger velocity.'],
+        'velocity_hours' => ['Velocity window (hours)', ''],
+        'pts_duplicate' => ['Duplicate total points', 'Same total seen again recently (possible card testing).'],
+        'duplicate_hours' => ['Duplicate window (hours)', ''],
+        'scan_days_default' => ['Default scan days', 'Pre-filled days on the Scan Orders tab.'],
+        'exempt_payment_codes' => ['Exempt payment module codes', 'Comma list. POS / in-store methods are exempt by default and never scored.'],
+    ];
+    $sections = [
+        ['general', 'General & thresholds', 'On/off, auto-hold, and where the medium/high lines sit.', true,
+            ['medium_threshold', 'high_threshold', 'held_status_id', 'release_status_id']],
+        ['alerts', 'Email alerts', 'Who gets told, and at what risk level.', true,
+            ['alert_email', 'alert_min_level']],
+        ['gateway', 'Gateway & card checks', 'Signals from the payment gateway itself - usually the strongest.', true,
+            ['pts_gateway_held', 'pts_avs_mismatch', 'pts_avs_partial', 'pts_cvv_mismatch', 'pts_same_card_diff_email']],
+        ['identity', 'Address & identity', 'Billing vs delivery and email signals. Mismatches are often legit - verify by phone.', false,
+            ['pts_blocklist', 'pts_bill_ship_postcode', 'pts_bill_ship_state', 'pts_bill_ship_name',
+             'pts_disposable_email', 'pts_free_email_high', 'pts_guest']],
+        ['value', 'Account & order value', 'New accounts, first orders, and big tickets.', false,
+            ['pts_new_account', 'new_account_hours', 'pts_first_order_high', 'first_order_amount',
+             'pts_high_value', 'high_value_amount']],
+        ['velocity', 'Velocity & duplicates', 'Repeat attempts in a short window.', false,
+            ['pts_velocity', 'velocity_count', 'velocity_hours', 'pts_duplicate', 'duplicate_hours']],
+        ['scan', 'Scan & exemptions', 'Scan defaults and payment methods that are never scored.', false,
+            ['scan_days_default', 'exempt_payment_codes']],
     ];
 ?>
-<div class="zfg-card"><form method="post">
-<input type="hidden" name="securityToken" value="<?php echo $token; ?>">
-<label><input type="checkbox" name="enabled" value="1" <?php echo $s['enabled'] === '1' ? 'checked' : ''; ?>> Fraud Guard enabled</label>
-<label><input type="checkbox" name="auto_hold_high" value="1" <?php echo $s['auto_hold_high'] === '1' ? 'checked' : ''; ?>>
-Auto-hold high-risk orders (Pending/Processing → Held for Review)</label>
-<label><input type="checkbox" name="alert_email_enabled" value="1" <?php echo $s['alert_email_enabled'] === '1' ? 'checked' : ''; ?>> Email alert on new flag</label>
-<p class="hint">Set any rule's points to 0 to turn that rule off. Changes apply to new orders and re-scores.</p>
-<div class="grid">
-<?php foreach ($labels as $k => $label) { ?>
-<div><label><?php echo zfg_e($label); ?></label>
-<input type="text" name="<?php echo $k; ?>" value="<?php echo zfg_e($s[$k] ?? ''); ?>" style="width:100%"></div>
-<?php } ?>
+<div class="zfg-card">
+<h2>Rules</h2>
+<p>Set any rule's points to <strong>0</strong> to turn that rule off. Changes apply to new orders
+and re-scores - nothing changes until you press <strong>Save rules</strong> in the bar at the bottom.</p>
+<div class="zfg-toolbar">
+<div class="grow"><label for="zfgRulesSearch">Search settings</label>
+<input type="search" id="zfgRulesSearch" placeholder="Try: AVS, velocity, threshold, email…" autocomplete="off" style="width:100%"></div>
+<div><label>&nbsp;</label>
+<button type="button" class="pill-outline" id="zfgExpand">Expand all</button>
+<button type="button" class="pill-outline" id="zfgCollapse">Collapse all</button></div>
 </div>
-<p><button name="zfg_action" value="save_rules">Save rules</button></p>
+<p class="zfg-count" id="zfgRulesCount" aria-live="polite"></p>
+<p class="zfg-note" id="zfgRulesNoResults" hidden>No settings match that search. Clear the search box to see everything again.</p>
+<form method="post" id="zfgRulesForm">
+<input type="hidden" name="securityToken" value="<?php echo $token; ?>">
+<?php foreach ($sections as $sec) { [$secId, $secTitle, $secHelp, $secOpen, $secKeys] = $sec; ?>
+<details class="zfg-set-section" id="zfg-sec-<?php echo $secId; ?>"<?php echo $secOpen ? ' open' : ''; ?>>
+<summary><span class="zfg-set-title"><?php echo zfg_e($secTitle); ?></span><span class="zfg-set-badge"><?php echo count($secKeys) + ($secId === 'general' ? 2 : ($secId === 'alerts' ? 1 : 0)); ?> settings</span>
+<span class="zfg-set-help"><?php echo zfg_e($secHelp); ?></span></summary>
+<div class="zfg-set-body">
+<?php if ($secId === 'general') { ?>
+<div class="zfg-set-row" data-search="enabled fraud guard on off">
+<div class="zfg-set-label"><label for="zfg-enabled">Fraud Guard enabled</label>
+<span class="help">Score every new checkout order.</span><span class="zfg-set-key">enabled</span></div>
+<div class="zfg-set-field"><input type="checkbox" id="zfg-enabled" name="enabled" value="1" <?php echo $s['enabled'] === '1' ? 'checked' : ''; ?>></div></div>
+<div class="zfg-set-row" data-search="auto-hold high risk held for review">
+<div class="zfg-set-label"><label for="zfg-auto_hold_high">Auto-hold high-risk orders</label>
+<span class="help">Pending/Processing → Held for Review. Labels stay blocked until released.</span>
+<span class="zfg-set-key">auto_hold_high</span></div>
+<div class="zfg-set-field"><input type="checkbox" id="zfg-auto_hold_high" name="auto_hold_high" value="1" <?php echo $s['auto_hold_high'] === '1' ? 'checked' : ''; ?>></div></div>
+<?php } if ($secId === 'alerts') { ?>
+<div class="zfg-set-row" data-search="email alert new flag">
+<div class="zfg-set-label"><label for="zfg-alert_email_enabled">Email alert on new flag</label>
+<span class="help">Send an email when an order is flagged at or above the alert level.</span>
+<span class="zfg-set-key">alert_email_enabled</span></div>
+<div class="zfg-set-field"><input type="checkbox" id="zfg-alert_email_enabled" name="alert_email_enabled" value="1" <?php echo $s['alert_email_enabled'] === '1' ? 'checked' : ''; ?>></div></div>
+<?php } ?>
+<?php foreach ($secKeys as $k) { [$label, $help] = $fields[$k]; ?>
+<div class="zfg-set-row" data-search="<?php echo zfg_e(strtolower($label . ' ' . $k . ' ' . $help)); ?>">
+<div class="zfg-set-label"><label for="zfg-<?php echo $k; ?>"><?php echo zfg_e($label); ?></label>
+<?php if ($help !== '') { ?><span class="help"><?php echo zfg_e($help); ?></span><?php } ?>
+<span class="zfg-set-key"><?php echo $k; ?></span></div>
+<div class="zfg-set-field">
+<?php if ($k === 'alert_min_level') { ?>
+<select id="zfg-<?php echo $k; ?>" name="<?php echo $k; ?>">
+<option value="medium"<?php echo ($s[$k] ?? '') === 'medium' ? ' selected' : ''; ?>>medium</option>
+<option value="high"<?php echo ($s[$k] ?? '') === 'high' ? ' selected' : ''; ?>>high</option>
+</select>
+<?php } else { ?>
+<input type="text" id="zfg-<?php echo $k; ?>" name="<?php echo $k; ?>" value="<?php echo zfg_e($s[$k] ?? ''); ?>"<?php echo is_numeric($defaults[$k] ?? '') ? ' inputmode="numeric"' : ''; ?>>
+<?php } ?>
+<span class="zfg-set-default">Default: <?php echo zfg_e(($defaults[$k] ?? '') === '' ? '(blank)' : $defaults[$k]); ?></span>
+</div></div>
+<?php } ?>
+</div></details>
+<?php } ?>
+<div class="zfg-savebar" id="zfgSaveBar">
+<span class="zfg-dirty" id="zfgDirty">No unsaved changes</span>
+<button name="zfg_action" value="save_rules">Save rules</button>
+</div>
 </form></div>
 
 <?php } elseif ($tab === 'blocklist') {
     $rows = $db->Execute("SELECT * FROM " . $t['blocklist'] . " ORDER BY block_type, block_value");
 ?>
-<div class="zfg-card">
+<div class="zfg-two">
+<div class="zfg-card"><h2>Add to blocklist</h2>
 <form method="post">
 <input type="hidden" name="securityToken" value="<?php echo $token; ?>">
-<select name="block_type"><option>email</option><option>ip</option><option>phone</option><option>postcode</option></select>
-<input type="text" name="block_value" placeholder="Value to block" required>
-<input type="text" name="note" placeholder="Note">
-<button class="danger" name="zfg_action" value="block_add">Add to blocklist</button>
+<label for="zfgBlockType">Type</label>
+<select id="zfgBlockType" name="block_type"><option>email</option><option>ip</option><option>phone</option><option>postcode</option></select>
+<label for="zfgBlockValue">Value to block</label>
+<input type="text" id="zfgBlockValue" name="block_value" placeholder="Value to block" required style="width:100%">
+<label for="zfgBlockNote">Note</label>
+<input type="text" id="zfgBlockNote" name="note" placeholder="Note" style="width:100%">
+<p><button class="danger" name="zfg_action" value="block_add">Add to blocklist</button></p>
 </form>
 <p class="hint">A blocklist match scores <?php echo (int)$s['pts_blocklist']; ?> points (high risk, auto-held).</p>
-<table><tr><th>Type</th><th>Value</th><th>Note</th><th>Added</th><th></th></tr>
-<?php if ($rows->EOF) { ?><tr><td colspan="5">Blocklist is empty.</td></tr><?php }
+</div>
+<div class="zfg-card"><h2>How it works</h2>
+<p>Confirming fraud in the Review Queue can add that customer's email + IP here automatically.
+The next order matching any entry scores maximum and is held before labels can print.</p>
+<p class="hint">Removing an entry only stops future matches - it does not clear flags already in the queue.</p>
+</div></div>
+<div class="zfg-card">
+<div class="zfg-toolbar"><div class="grow"><label for="zfgBlockSearch">Search blocklist</label>
+<input type="search" id="zfgBlockSearch" data-zfg-filter placeholder="Type, value, note or who added it…" style="width:100%"></div></div>
+<p class="zfg-count" data-zfg-count aria-live="polite"></p>
+<div class="zfg-table-wrap"><table><thead><tr><th>Type</th><th>Value</th><th>Note</th><th>Added</th><th></th></tr></thead><tbody>
+<?php if ($rows->EOF) { ?><tr><td colspan="5" class="zfg-empty">Blocklist is empty.</td></tr><?php }
 while (!$rows->EOF) { $b = $rows->fields; ?>
-<tr><td><?php echo zfg_e($b['block_type']); ?></td><td><?php echo zfg_e($b['block_value']); ?></td>
+<tr data-zfg-row><td><span class="badge b-type"><?php echo zfg_e($b['block_type']); ?></span></td>
+<td><?php echo zfg_e($b['block_value']); ?></td>
 <td><?php echo zfg_e($b['note']); ?></td><td><?php echo zfg_e($b['added_by']); ?> <?php echo zfg_e($b['date_added']); ?></td>
-<td><form method="post"><input type="hidden" name="securityToken" value="<?php echo $token; ?>">
+<td><form method="post" data-confirm="Remove <?php echo zfg_e($b['block_type']); ?> <?php echo zfg_e($b['block_value']); ?> from the blocklist?">
+<input type="hidden" name="securityToken" value="<?php echo $token; ?>">
 <input type="hidden" name="block_id" value="<?php echo (int)$b['block_id']; ?>">
 <button class="grey" name="zfg_action" value="block_delete">Remove</button></form></td></tr>
 <?php $rows->MoveNext(); } ?>
-</table></div>
+</tbody></table></div>
+<p class="zfg-empty" data-zfg-noresults hidden>No blocklist entries match that search.</p>
+</div>
 
 <?php } elseif ($tab === 'scan') { ?>
-<div class="zfg-card">
-<h2>Scan recent orders</h2>
-<p>Scores orders from the last N days and adds flags to the queue. Old orders are
-<strong>flagged only</strong> - their status is never changed by a scan, and no alert emails are sent.</p>
+<div class="zfg-note">A scan only adds flags to the Review Queue. Old orders are never moved,
+no alert emails are sent, and labels are not touched.</div>
+<div class="zfg-two">
+<div class="zfg-card"><h2>Scan recent orders</h2>
+<p>Scores orders from the last N days and adds flags to the queue.</p>
 <form method="post">
 <input type="hidden" name="securityToken" value="<?php echo $token; ?>">
-<label>Days back <input type="number" name="days" value="<?php echo (int)$s['scan_days_default']; ?>" min="1" max="365"></label>
-<button name="zfg_action" value="scan">Scan now</button>
-</form>
-<h2>Score one order</h2>
-<form method="post">
-<input type="hidden" name="securityToken" value="<?php echo $token; ?>">
-<label>Order # <input type="number" name="orders_id" required></label>
-<button name="zfg_action" value="rescore">Score it</button>
+<label for="zfgScanDays">Days back</label>
+<input type="number" id="zfgScanDays" name="days" value="<?php echo (int)$s['scan_days_default']; ?>" min="1" max="365">
+<p><button name="zfg_action" value="scan">Scan now</button></p>
 </form></div>
+<div class="zfg-card"><h2>Score one order</h2>
+<p>Re-score a single order with the current rules (same as Re-score in the queue).</p>
+<form method="post">
+<input type="hidden" name="securityToken" value="<?php echo $token; ?>">
+<label for="zfgScanOrder">Order #</label>
+<input type="number" id="zfgScanOrder" name="orders_id" required>
+<p><button name="zfg_action" value="rescore">Score it</button></p>
+</form></div>
+</div>
 
 <?php } elseif ($tab === 'audit') {
     $rows = $db->Execute("SELECT * FROM " . $t['audit'] . " ORDER BY audit_id DESC LIMIT 200");
 ?>
-<div class="zfg-card"><table><tr><th>When</th><th>Who</th><th>Action</th><th>Order</th><th>Detail</th></tr>
-<?php while (!$rows->EOF) { $a = $rows->fields; ?>
-<tr><td><?php echo zfg_e($a['date_added']); ?></td><td><?php echo zfg_e($a['admin_name']); ?></td>
-<td><?php echo zfg_e($a['action']); ?></td><td><?php echo (int)$a['orders_id'] ?: ''; ?></td>
+<div class="zfg-card">
+<div class="zfg-toolbar"><div class="grow"><label for="zfgAuditSearch">Search audit log</label>
+<input type="search" id="zfgAuditSearch" data-zfg-filter placeholder="Who, action, order # or detail…" style="width:100%"></div></div>
+<p class="zfg-count" data-zfg-count aria-live="polite"></p>
+<div class="zfg-table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Order</th><th>Detail</th></tr></thead><tbody>
+<?php if ($rows->EOF) { ?><tr><td colspan="5" class="zfg-empty">Nothing logged yet.</td></tr><?php }
+while (!$rows->EOF) { $a = $rows->fields; ?>
+<tr data-zfg-row><td><?php echo zfg_e($a['date_added']); ?></td><td><?php echo zfg_e($a['admin_name']); ?></td>
+<td><span class="badge b-type"><?php echo zfg_e($a['action']); ?></span></td>
+<td><?php echo (int)$a['orders_id'] ? '#' . (int)$a['orders_id'] : ''; ?></td>
 <td><?php echo zfg_e($a['detail']); ?></td></tr>
 <?php $rows->MoveNext(); } ?>
-</table></div>
+</tbody></table></div>
+<p class="zfg-empty" data-zfg-noresults hidden>No audit entries match that search.</p>
+</div>
 
 <?php } else { ?>
-<div class="zfg-card">
-<h2>How Fraud Guard works</h2>
-<ol>
+<div class="zfg-card"><h2>How Fraud Guard works</h2>
+<details class="zfg-set-section" open><summary><span class="zfg-set-title">Scoring &amp; holding</span></summary>
+<div class="zfg-set-body"><ol>
 <li>Every new checkout order is scored. Points add up from the rules on the Rules tab.</li>
 <li>Score <?php echo (int)$s['medium_threshold']; ?>+ = medium, <?php echo (int)$s['high_threshold']; ?>+ = high.
 High-risk Pending/Processing orders move to <strong>Held for Review</strong> automatically (if auto-hold is on).</li>
 <li><strong>Shipping labels and freight are blocked</strong> on Held for Review orders and on orders with an
 open high flag, until you clear the flag and release the order to Processing.</li>
-<li>Review: call/email the customer if unsure. <strong>Clear - it's legit</strong> releases the order.
+</ol></div></details>
+<details class="zfg-set-section" open><summary><span class="zfg-set-title">Reviewing a flag</span></summary>
+<div class="zfg-set-body"><ol>
+<li>Call/email the customer if unsure. <strong>Clear - it's legit</strong> releases the order.
 <strong>Confirm fraud</strong> keeps it held and can blocklist their email + IP.</li>
 <li>If the gateway held the charge, also approve or void it in your payment gateway panel -
 clearing here does not release gateway funds.</li>
 <li>POS / in-store payment methods are exempt by default (Rules tab).</li>
-</ol>
-<p class="hint">Fraud Guard is a warning system, not proof of fraud. A billing/delivery mismatch is
+</ol></div></details>
+<p class="zfg-note">Fraud Guard is a warning system, not proof of fraud. A billing/delivery mismatch is
 often a gift or a job site. When in doubt, verify by phone before shipping - and never ship a
 held order just because the customer is in a hurry.</p>
 </div>
 <?php } ?>
 </div>
+<script>
+(function () {
+  // Confirm before destructive submits (confirm fraud / blocklist remove).
+  document.querySelectorAll('form[data-confirm]').forEach(function (f) {
+    f.addEventListener('submit', function (e) {
+      if (!window.confirm(f.getAttribute('data-confirm'))) e.preventDefault();
+    });
+  });
+  // Client-side search/filter for list tabs (blocklist, audit) + queue level.
+  var filter = document.querySelector('[data-zfg-filter]');
+  var level = document.querySelector('[data-zfg-level]');
+  var rows = Array.prototype.slice.call(document.querySelectorAll('[data-zfg-row]'));
+  var count = document.querySelector('[data-zfg-count]');
+  var noRes = document.querySelector('[data-zfg-noresults]');
+  function applyFilter() {
+    var q = filter ? (filter.value || '').trim().toLowerCase() : '';
+    var terms = q === '' ? [] : q.split(/\s+/);
+    var lv = level ? level.value : '';
+    var shown = 0;
+    rows.forEach(function (row) {
+      var hay = (row.textContent || '').toLowerCase();
+      var show = terms.every(function (t) { return hay.indexOf(t) !== -1; })
+        && (lv === '' || row.getAttribute('data-level') === lv);
+      row.style.display = show ? '' : 'none';
+      if (show) shown++;
+    });
+    if (count) count.textContent = rows.length === 0 ? '' :
+      'Showing ' + shown + ' of ' + rows.length;
+    if (noRes) noRes.hidden = !(rows.length > 0 && shown === 0);
+  }
+  if (filter) filter.addEventListener('input', applyFilter);
+  if (level) level.addEventListener('change', applyFilter);
+  if (rows.length) applyFilter();
+
+  // Rules tab: search settings, expand/collapse, unsaved-changes warning.
+  var form = document.getElementById('zfgRulesForm');
+  if (!form) return;
+  var search = document.getElementById('zfgRulesSearch');
+  var rCount = document.getElementById('zfgRulesCount');
+  var rNo = document.getElementById('zfgRulesNoResults');
+  var sections = Array.prototype.slice.call(form.querySelectorAll('.zfg-set-section'));
+  var initialOpen = sections.map(function (s) { return s.open; });
+  function applySearch() {
+    var q = (search.value || '').trim().toLowerCase();
+    var terms = q === '' ? [] : q.split(/\s+/);
+    var matches = 0;
+    sections.forEach(function (section, i) {
+      var secMatches = 0;
+      section.querySelectorAll('.zfg-set-row').forEach(function (row) {
+        var hay = row.getAttribute('data-search') || '';
+        var show = terms.every(function (t) { return hay.indexOf(t) !== -1; });
+        row.style.display = show ? '' : 'none';
+        if (show) { secMatches++; matches++; }
+      });
+      section.style.display = secMatches > 0 ? '' : 'none';
+      section.open = terms.length > 0 ? secMatches > 0 : initialOpen[i];
+    });
+    rCount.textContent = terms.length === 0 ? '' :
+      matches + (matches === 1 ? ' setting matches' : ' settings match');
+    rNo.hidden = !(terms.length > 0 && matches === 0);
+  }
+  if (search) {
+    search.addEventListener('input', applySearch);
+    search.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') e.preventDefault();
+    });
+  }
+  var expand = document.getElementById('zfgExpand');
+  var collapse = document.getElementById('zfgCollapse');
+  if (expand) expand.addEventListener('click', function () {
+    sections.forEach(function (s) { s.open = true; });
+  });
+  if (collapse) collapse.addEventListener('click', function () {
+    sections.forEach(function (s) { s.open = false; });
+  });
+  var inputs = Array.prototype.slice.call(
+    form.querySelectorAll('input[name], select[name]'));
+  function val(el) { return el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value; }
+  var initial = inputs.map(val);
+  var submitting = false;
+  var dirtyLabel = document.getElementById('zfgDirty');
+  var saveBar = document.getElementById('zfgSaveBar');
+  function isDirty() {
+    return inputs.some(function (el, i) { return val(el) !== initial[i]; });
+  }
+  function refreshDirty() {
+    var dirty = isDirty();
+    dirtyLabel.textContent = dirty ? 'Unsaved changes — press Save rules' : 'No unsaved changes';
+    saveBar.classList.toggle('dirty-on', dirty);
+  }
+  inputs.forEach(function (el) {
+    el.addEventListener('input', refreshDirty);
+    el.addEventListener('change', refreshDirty);
+  });
+  form.addEventListener('submit', function () { submitting = true; });
+  window.addEventListener('beforeunload', function (e) {
+    if (!submitting && isDirty()) { e.preventDefault(); e.returnValue = ''; }
+  });
+  refreshDirty();
+})();
+</script>
 <?php require DIR_WS_INCLUDES . 'footer.php'; ?>
 </body></html>
 <?php require DIR_WS_INCLUDES . 'application_bottom.php'; ?>

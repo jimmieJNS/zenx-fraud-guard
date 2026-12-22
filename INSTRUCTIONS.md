@@ -10,6 +10,14 @@
 4. Tools > zenX Fraud Guard > Scan Orders: scan the last 30 days to see how
    your recent orders score before relying on auto-hold.
 
+## Admin layout (v1.0.1)
+Stat cards at the top jump to the matching queue view. Queue status chips
+filter Open / Cleared / Confirmed / All; the search box finds an order by
+number, name or email, and the risk-level dropdown filters the page.
+Blocklist and Audit Log have instant search. On Rules, type in the search
+box to jump to a setting, expand/collapse sections, and watch the sticky
+bottom bar - it warns while changes are unsaved.
+
 ## Daily use
 - New flags appear in the Review Queue; high flags can email you.
 - The Orders page shows a red open-flag badge linking to the queue.

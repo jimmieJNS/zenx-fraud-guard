@@ -18,7 +18,12 @@ labels are blocked while held, and staff work a review queue in
 
 Every rule's points and every threshold is configurable; 0 points disables a rule.
 
-## Admin (tabbed)
+## Admin (tabbed, v1.0.1 layout)
+Summary stat cards (open / high / medium / cleared / confirmed / blocklisted)
+sit above pill tabs. Lists have search/filter; Rules are grouped into
+expandable sections with a settings search and a sticky save bar that warns
+about unsaved changes. Readable in dark and light admin themes.
+
 - **Review Queue** - open flags with reasons; Clear (release Held -> Processing),
   Confirm fraud (stay held + optional blocklist), Hold, Re-score
 - **Rules** - enable, auto-hold, alerts, points, thresholds, exempt payment codes
