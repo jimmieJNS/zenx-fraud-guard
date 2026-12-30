@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && PHP_SAPI !== 'cli') { die('Illegal Access'); }
 /**
  * zenX Fraud Guard admin: open-flag count badge injected in admin footer
  * on the orders page, linking to the review queue.

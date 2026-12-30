@@ -44,3 +44,8 @@ windows, amounts, alert email/level, exempt payment module codes
 ## Uninstall
 Plugin Manager > Uninstall. Flag, blocklist and audit tables are kept;
 delete them manually only if you are sure you no longer need the history.
+
+
+## v1.1.2 (2026-12-30)
+
+- Direct-access guards: opening a plugin PHP file by its web address now shows "Illegal Access" instead of a server error.

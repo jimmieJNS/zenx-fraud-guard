@@ -55,3 +55,8 @@ is cleared and the order released to Processing.
   gateway panel too.
 - Fraud Guard is a warning system, not proof. Verify by phone when unsure.
 - GPL v2. Data tables are kept on uninstall.
+
+
+## v1.1.2 (2026-12-30)
+
+- Direct-access guards: opening a plugin PHP file by its web address now shows "Illegal Access" instead of a server error.

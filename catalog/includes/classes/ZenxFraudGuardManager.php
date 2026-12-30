@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && PHP_SAPI !== 'cli') { die('Illegal Access'); }
 /**
  * zenX Fraud Guard manager: order risk scoring, review queue data,
  * blocklist, settings and audit. Catalog + admin shared.

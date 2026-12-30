@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && !is_file('includes/application_top.php')) { die('Illegal Access'); }
 /** Tools > zenX Fraud Guard: review queue, rules, blocklist, scan, audit. */
 require 'includes/application_top.php';
 global $db, $messageStack;
@@ -263,7 +264,7 @@ body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
 <body>
 <?php require DIR_WS_INCLUDES . 'header.php'; ?>
 <div class="zenx-fg">
-<h1>zenX Fraud Guard<span class="zfg-ver">v1.1.1</span></h1>
+<h1>zenX Fraud Guard<span class="zfg-ver">v1.1.2</span></h1>
 <p class="zfg-sub">Every new checkout order is risk-scored. High-risk orders
 <?php echo ($s['auto_hold_high'] === '1') ? 'move to <strong>Held for Review</strong> automatically' : 'are flagged (auto-hold is off)'; ?>.
 <strong>Shipping labels are blocked on Held for Review orders and open HIGH flags until cleared and released to Processing.</strong></p>
