@@ -24,8 +24,10 @@ class ZenxFraudGuardManager
         return [
             'enabled' => '1',
             'auto_hold_high' => '1',          // move high-risk Pending -> Held status
-            'held_status_id' => '0',          // 0 = find "Held for Review" by name
-            'release_status_id' => '0',       // 0 = find "Processing" by name
+            'held_status_id' => '0',          // 0 = find held_status_name
+            'held_status_name' => 'Held for Review',
+            'release_status_id' => '0',       // 0 = find release_status_name
+            'release_status_name' => 'Processing',
             'medium_threshold' => '30',
             'high_threshold' => '60',
             'alert_email_enabled' => '1',
@@ -57,7 +59,25 @@ class ZenxFraudGuardManager
             'pts_free_email_high' => '5',
             'scan_days_default' => '30',
             'auto_void_refund' => '1',        // confirm fraud also voids/refunds the gateway charge
-            'refunded_status_id' => '0',      // 0 = find "Refunded" by name
+            'refunded_status_id' => '0',      // 0 = find refunded_status_name
+            'refunded_status_name' => 'Refunded',
+            'disposable_email_domains' => 'mailinator.com,tempmail.com,10minutemail.com,guerrillamail.com,yopmail.com,throwaway.email,getnada.com,sharklasers.com,trashmail.com,fakeinbox.com',
+            'free_email_domains' => 'gmail.com,yahoo.com,hotmail.com,outlook.com,aol.com,icloud.com',
+            'free_email_min_amount' => '',    // blank = reuse first_order_amount
+            'gateway_held_history_phrase' => 'Held for review', // blank = skip history match
+            'queue_limit' => '200',           // review queue rows shown
+            'audit_limit' => '200',           // audit rows shown
+            'scan_limit' => '2000',           // most orders per scan
+            'postcode_compare_length' => '5', // digits compared for ZIP/postcode
+            'alert_subject_template' => 'Fraud Guard: order #{order_id} flagged {level} (score {score})',
+            'alert_body_template' => "Order #{order_id} was flagged by zenX Fraud Guard.\n\n"
+                . "Customer: {customer_name} <{customer_email}>\n"
+                . "Total: \${total}\n"
+                . "Score: {score} ({level_lower})\n\nReasons:\n- {reasons}"
+                . "\n\nReview it in Admin > Tools > zenX Fraud Guard before shipping.\n"
+                . "{held_status_name} orders cannot get shipping labels until released to {release_status_name}.\n",
+            'label_block_held_message' => 'DO NOT SHIP - order is {held_status_name} (Fraud Guard / gateway hold). Review it in Tools > zenX Fraud Guard and release it to {release_status_name} before creating labels.',
+            'label_block_flag_message' => 'DO NOT SHIP - open HIGH Fraud Guard flag on this order. Clear it in Tools > zenX Fraud Guard before creating labels.',
             'exempt_payment_codes' => 'posinstorecash,posinstorecard,posinstorepayment,zenx_pos,moneyorder,zenx_check',
             'alert_banner_enabled' => '1',    // open-flag banner on Orders page
             'alert_snooze_days' => '5,10,15,20,25', // Remind-me-in choices (days)
@@ -168,7 +188,19 @@ class ZenxFraudGuardManager
             $v = trim((string)$values[$k]);
             if ($k === 'alert_banner_enabled') $v = ($v === '1') ? '1' : '0';
             elseif ($k === 'alert_snooze_days') $v = implode(',', self::snoozeDayChoices($v));
-            elseif (is_numeric($def) && $k !== 'alert_email') $v = (string)max(0, (float)$v);
+            elseif (in_array($k, ['queue_limit', 'audit_limit', 'scan_limit'], true)) {
+                $v = (string)max(1, min(10000, (int)$v));
+            } elseif ($k === 'postcode_compare_length') {
+                $v = (string)max(1, min(10, (int)$v));
+            } elseif ($k === 'free_email_min_amount') {
+                $v = ($v === '' || !is_numeric($v)) ? '' : (string)max(0, (float)$v);
+            } elseif ($k === 'disposable_email_domains' || $k === 'free_email_domains') {
+                $v = implode(',', self::domainList($v));
+            } elseif (in_array($k, ['held_status_name', 'release_status_name',
+                'refunded_status_name', 'alert_subject_template', 'alert_body_template',
+                'label_block_held_message', 'label_block_flag_message'], true)) {
+                if ($v === '') $v = $def;
+            } elseif (is_numeric($def) && $k !== 'alert_email') $v = (string)max(0, (float)$v);
             $db->Execute("INSERT INTO " . self::tables()['settings']
                 . " (setting_key, setting_value) VALUES ('" . zen_db_input($k) . "', '"
                 . zen_db_input($v) . "') ON DUPLICATE KEY UPDATE setting_value = '"
@@ -198,6 +230,35 @@ class ZenxFraudGuardManager
         return $days !== [] ? $days : [5, 10, 15, 20, 25];
     }
 
+    /** Email domain list from a comma setting (lowercase, de-duplicated). */
+    public static function domainList($raw): array
+    {
+        $out = [];
+        foreach (explode(',', (string)$raw) as $part) {
+            $part = strtolower(trim($part));
+            $part = ltrim($part, '@');
+            if ($part !== '' && !in_array($part, $out, true)) $out[] = $part;
+        }
+        return $out;
+    }
+
+    /** Status name from settings, falling back to the general default. */
+    public static function statusName(array $s, string $key): string
+    {
+        $v = trim((string)($s[$key] ?? ''));
+        if ($v !== '') return $v;
+        $d = self::defaults();
+        return (string)($d[$key] ?? '');
+    }
+
+    /** Fill {placeholders} in a wording template. */
+    public static function fillTemplate(string $tpl, array $vars): string
+    {
+        $map = [];
+        foreach ($vars as $k => $v) $map['{' . $k . '}'] = (string)$v;
+        return strtr($tpl, $map);
+    }
+
     public static function audit(string $who, string $action, int $ordersId, string $detail): void
     {
         global $db;
@@ -221,12 +282,14 @@ class ZenxFraudGuardManager
 
     public static function heldStatusId(array $s): int
     {
-        return self::statusIdByName('Held for Review', (int)($s['held_status_id'] ?? 0));
+        return self::statusIdByName(self::statusName($s, 'held_status_name'),
+            (int)($s['held_status_id'] ?? 0));
     }
 
     public static function releaseStatusId(array $s): int
     {
-        return self::statusIdByName('Processing', (int)($s['release_status_id'] ?? 0));
+        return self::statusIdByName(self::statusName($s, 'release_status_name'),
+            (int)($s['release_status_id'] ?? 0));
     }
 
     private static function norm(string $v): string
@@ -234,9 +297,10 @@ class ZenxFraudGuardManager
         return strtolower(trim(preg_replace('/\s+/', ' ', $v)));
     }
 
-    private static function zip5(string $v): string
+    private static function zipCompare(string $v, array $s): string
     {
-        return substr(preg_replace('/[^0-9]/', '', $v), 0, 5);
+        $len = max(1, min(10, (int)($s['postcode_compare_length'] ?? 5)));
+        return substr(preg_replace('/[^0-9]/', '', $v), 0, $len);
     }
 
     /**
@@ -274,10 +338,11 @@ class ZenxFraudGuardManager
             }
         } catch (Throwable $e) {
         }
-        if (!$gatewayHeld) {
+        $heldPhrase = trim((string)($s['gateway_held_history_phrase'] ?? 'Held for review'));
+        if (!$gatewayHeld && $heldPhrase !== '') {
             $h = $db->Execute("SELECT COUNT(*) AS c FROM " . TABLE_ORDERS_STATUS_HISTORY
                 . " WHERE orders_id = " . $ordersId
-                . " AND comments LIKE '%Held for review%'");
+                . " AND comments LIKE '%" . zen_db_input($heldPhrase) . "%'");
             $gatewayHeld = (int)$h->fields['c'] > 0;
         }
         if ($gatewayHeld) $add('pts_gateway_held', 'Payment gateway held this charge for review');
@@ -295,7 +360,7 @@ class ZenxFraudGuardManager
         $ip = trim((string)($o['ip_address'] ?? ''));
         $phone = preg_replace('/[^0-9]/', '', (string)($o['customers_telephone'] ?? ''));
         $checks = ['email' => $email, 'ip' => $ip, 'phone' => $phone,
-                   'postcode' => self::zip5((string)$o['delivery_postcode'])];
+                   'postcode' => self::zipCompare((string)$o['delivery_postcode'], $s)];
         foreach ($checks as $type => $val) {
             if ($val === '') continue;
             $b = $db->Execute("SELECT COUNT(*) AS c FROM " . self::tables()['blocklist']
@@ -307,8 +372,8 @@ class ZenxFraudGuardManager
         }
 
         // Billing vs delivery mismatch (only when both present)
-        $bZip = self::zip5((string)$o['billing_postcode']);
-        $dZip = self::zip5((string)$o['delivery_postcode']);
+        $bZip = self::zipCompare((string)$o['billing_postcode'], $s);
+        $dZip = self::zipCompare((string)$o['delivery_postcode'], $s);
         if ($bZip !== '' && $dZip !== '' && $bZip !== $dZip) {
             $add('pts_bill_ship_postcode', 'Billing ZIP ' . $bZip . ' differs from delivery ZIP ' . $dZip);
         }
@@ -366,7 +431,9 @@ class ZenxFraudGuardManager
             . " AND date_purchased >= DATE_SUB('" . $when . "', INTERVAL " . $dHrs . " HOUR)"
             . " AND ABS(order_total - " . $total . ") < 0.01"
             . " AND (LOWER(customers_email_address) = '" . zen_db_input($email) . "'"
-            . ($dZip !== '' ? " OR LEFT(delivery_postcode,5) = '" . $dZip . "'" : '') . ")");
+            . ($dZip !== '' ? " OR LEFT(delivery_postcode,"
+                . max(1, min(10, (int)($s['postcode_compare_length'] ?? 5)))
+                . ") = '" . $dZip . "'" : '') . ")");
         if ((int)$dup->fields['c'] > 0) {
             $add('pts_duplicate', 'Same total as a recent order (possible duplicate / card testing)');
         }
@@ -386,12 +453,13 @@ class ZenxFraudGuardManager
 
         // Email signals
         $domain = (strpos($email, '@') !== false) ? substr($email, strpos($email, '@') + 1) : '';
-        $disposable = ['mailinator.com','tempmail.com','10minutemail.com','guerrillamail.com',
-            'yopmail.com','throwaway.email','getnada.com','sharklasers.com','trashmail.com','fakeinbox.com'];
+        $disposable = self::domainList((string)($s['disposable_email_domains'] ?? ''));
+        $freeMin = trim((string)($s['free_email_min_amount'] ?? '')) !== ''
+            ? (float)$s['free_email_min_amount'] : (float)$s['first_order_amount'];
         if (in_array($domain, $disposable, true)) {
             $add('pts_disposable_email', 'Disposable email domain ' . $domain);
-        } elseif (in_array($domain, ['gmail.com','yahoo.com','hotmail.com','outlook.com','aol.com','icloud.com'], true)
-            && $total >= (float)$s['first_order_amount']) {
+        } elseif (in_array($domain, self::domainList((string)($s['free_email_domains'] ?? '')), true)
+            && $total >= $freeMin) {
             $add('pts_free_email_high', 'Free email domain on a $' . number_format($total, 2) . ' order');
         }
 
@@ -476,7 +544,8 @@ class ZenxFraudGuardManager
         $n = $db->Execute("SELECT orders_status_name FROM " . TABLE_ORDERS_STATUS
             . " WHERE orders_status_id = " . $cur . " ORDER BY language_id LIMIT 1");
         if (!$n->EOF) $name = (string)$n->fields['orders_status_name'];
-        if (!in_array($cur, [1, 2], true) && !preg_match('/^(pending|processing)$/i', $name)) return false;
+        $early = ['pending', strtolower(self::statusName($s, 'release_status_name'))];
+        if (!in_array($cur, [1, 2], true) && !in_array(strtolower($name), $early, true)) return false;
         $db->Execute("UPDATE " . TABLE_ORDERS . " SET orders_status = " . $heldId
             . ", last_modified = NOW() WHERE orders_id = " . $ordersId);
         $db->Execute("INSERT INTO " . TABLE_ORDERS_STATUS_HISTORY
@@ -507,7 +576,8 @@ class ZenxFraudGuardManager
                         . " (orders_id, orders_status_id, date_added, customer_notified, comments) VALUES ("
                         . $ordersId . ", " . $relId . ", NOW(), 0, '"
                         . zen_db_input('Fraud Guard: reviewed and cleared by ' . $who
-                            . ($note !== '' ? ' - ' . $note : '') . '. Released to Processing.') . "')");
+                            . ($note !== '' ? ' - ' . $note : '') . '. Released to '
+                            . self::statusName($s, 'release_status_name') . '.') . "')");
                     $released = true;
                 }
             }
@@ -719,7 +789,8 @@ class ZenxFraudGuardManager
     private static function moveToRefunded(int $ordersId, array $s, string $comment): bool
     {
         global $db;
-        $refId = self::statusIdByName('Refunded', (int)($s['refunded_status_id'] ?? 0));
+        $refId = self::statusIdByName(self::statusName($s, 'refunded_status_name'),
+            (int)($s['refunded_status_id'] ?? 0));
         if ($refId <= 0) return false;
         $r = $db->Execute("SELECT orders_status FROM " . TABLE_ORDERS . " WHERE orders_id = " . $ordersId);
         if ($r->EOF) return false;
@@ -1215,6 +1286,7 @@ class ZenxFraudGuardManager
         global $db;
         self::ensureSchema();
         $days = max(1, min(365, $days));
+        $scanLimit = max(1, min(10000, (int)(self::settings()['scan_limit'] ?? 2000)));
         // Skip finished/in-house orders: flagging shipped history is noise.
         $r = $db->Execute("SELECT o.orders_id FROM " . TABLE_ORDERS . " o"
             . " LEFT JOIN " . TABLE_ORDERS_STATUS . " os ON os.orders_status_id = o.orders_status"
@@ -1222,7 +1294,7 @@ class ZenxFraudGuardManager
             . " WHERE o.date_purchased >= DATE_SUB(NOW(), INTERVAL " . $days . " DAY)"
             . " AND (os.orders_status_name IS NULL OR os.orders_status_name NOT REGEXP"
             . " 'shipped|completed|delivered|cancelled|refunded|in-house')"
-            . " ORDER BY o.orders_id DESC LIMIT 2000");
+            . " ORDER BY o.orders_id DESC LIMIT " . $scanLimit);
         $scanned = 0; $flagged = 0; $high = 0;
         while (!$r->EOF) {
             $scanned++;
@@ -1252,15 +1324,28 @@ class ZenxFraudGuardManager
         $to = trim((string)($s['alert_email'] ?? ''));
         if ($to === '' && defined('STORE_OWNER_EMAIL_ADDRESS')) $to = STORE_OWNER_EMAIL_ADDRESS;
         if ($to === '' || !function_exists('zen_mail')) return;
-        $subject = 'Fraud Guard: order #' . $ordersId . ' flagged ' . strtoupper($level)
-            . ' (score ' . $score . ')';
-        $body = "Order #" . $ordersId . " was flagged by zenX Fraud Guard.\n\n"
-            . "Customer: " . ($o['customers_name'] ?? '') . " <" . ($o['customers_email_address'] ?? '') . ">\n"
-            . "Total: $" . number_format((float)($o['order_total'] ?? 0), 2) . "\n"
-            . "Score: " . $score . " (" . $level . ")\n\nReasons:\n- "
-            . implode("\n- ", array_map(fn($x) => $x['label'] . ' (+' . $x['points'] . ')', $reasons))
-            . "\n\nReview it in Admin > Tools > zenX Fraud Guard before shipping.\n"
-            . "Held for Review orders cannot get shipping labels until released to Processing.\n";
+        $vars = [
+            'order_id' => $ordersId,
+            'level' => strtoupper($level),
+            'level_lower' => $level,
+            'score' => $score,
+            'customer_name' => (string)($o['customers_name'] ?? ''),
+            'customer_email' => (string)($o['customers_email_address'] ?? ''),
+            'total' => number_format((float)($o['order_total'] ?? 0), 2),
+            'reasons' => implode("\n- ",
+                array_map(fn($x) => $x['label'] . ' (+' . $x['points'] . ')', $reasons)),
+            'held_status_name' => self::statusName($s, 'held_status_name'),
+            'release_status_name' => self::statusName($s, 'release_status_name'),
+        ];
+        $d = self::defaults();
+        $subject = self::fillTemplate(
+            trim((string)($s['alert_subject_template'] ?? '')) !== ''
+                ? (string)$s['alert_subject_template'] : (string)$d['alert_subject_template'],
+            $vars);
+        $body = self::fillTemplate(
+            trim((string)($s['alert_body_template'] ?? '')) !== ''
+                ? (string)$s['alert_body_template'] : (string)$d['alert_body_template'],
+            $vars);
         try {
             zen_mail('', $to, $subject, $body, defined('STORE_NAME') ? STORE_NAME : 'Store',
                 defined('EMAIL_FROM') ? EMAIL_FROM : $to, [], 'fraud_guard');
@@ -1279,14 +1364,28 @@ class ZenxFraudGuardManager
             $heldId = self::heldStatusId($s);
             $r = $db->Execute("SELECT orders_status FROM " . TABLE_ORDERS . " WHERE orders_id = " . $ordersId);
             if (!$r->EOF && $heldId > 0 && (int)$r->fields['orders_status'] === $heldId) {
-                return 'DO NOT SHIP - order is Held for Review (Fraud Guard / gateway hold). '
-                    . 'Review it in Tools > zenX Fraud Guard and release it to Processing before creating labels.';
+                $d = self::defaults();
+                $tpl = trim((string)($s['label_block_held_message'] ?? '')) !== ''
+                    ? (string)$s['label_block_held_message']
+                    : (string)$d['label_block_held_message'];
+                return self::fillTemplate($tpl, [
+                    'order_id' => $ordersId,
+                    'held_status_name' => self::statusName($s, 'held_status_name'),
+                    'release_status_name' => self::statusName($s, 'release_status_name'),
+                ]);
             }
             $f = $db->Execute("SELECT level FROM " . self::tables()['flags']
                 . " WHERE orders_id = " . $ordersId . " AND status IN ('open','confirmed') LIMIT 1");
             if (!$f->EOF && (string)$f->fields['level'] === 'high') {
-                return 'DO NOT SHIP - open HIGH Fraud Guard flag on this order. '
-                    . 'Clear it in Tools > zenX Fraud Guard before creating labels.';
+                $d = self::defaults();
+                $tpl = trim((string)($s['label_block_flag_message'] ?? '')) !== ''
+                    ? (string)$s['label_block_flag_message']
+                    : (string)$d['label_block_flag_message'];
+                return self::fillTemplate($tpl, [
+                    'order_id' => $ordersId,
+                    'held_status_name' => self::statusName($s, 'held_status_name'),
+                    'release_status_name' => self::statusName($s, 'release_status_name'),
+                ]);
             }
         } catch (Throwable $e) {
         }

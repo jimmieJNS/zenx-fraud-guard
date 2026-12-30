@@ -23,7 +23,9 @@ class zcObserverZenxFraudGuardAdmin extends base
         try {
             $p = defined('DB_PREFIX') ? (string)DB_PREFIX : '';
             $this->ensureSnoozeTable();
-            $r = $db->Execute("SELECT id, orders_id FROM " . $p . "zenx_fraud_flags WHERE status = 'open' AND NOT EXISTS (SELECT 1 FROM " . $this->snoozeTable() . " sn WHERE sn.admin_id = " . (int)$_SESSION['admin_id'] . " AND sn.alert_key = " . $p . "zenx_fraud_flags.id AND sn.snooze_until >= CURDATE()) ORDER BY orders_id");
+            // v1.1.6: flags primary key is flag_id (was SELECT id, which
+            // fatalled and the banner never rendered).
+            $r = $db->Execute("SELECT flag_id AS id, orders_id FROM " . $p . "zenx_fraud_flags WHERE status = 'open' AND NOT EXISTS (SELECT 1 FROM " . $this->snoozeTable() . " sn WHERE sn.admin_id = " . (int)$_SESSION['admin_id'] . " AND sn.alert_key = " . $p . "zenx_fraud_flags.flag_id AND sn.snooze_until >= CURDATE()) ORDER BY orders_id");
             $ids = []; $keys = [];
             while (!$r->EOF) {
                 $ids[] = (int)$r->fields['orders_id']; $keys[] = (int)$r->fields['id'];

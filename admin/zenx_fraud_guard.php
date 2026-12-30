@@ -264,7 +264,7 @@ body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
 <body>
 <?php require DIR_WS_INCLUDES . 'header.php'; ?>
 <div class="zenx-fg">
-<h1>zenX Fraud Guard<span class="zfg-ver">v1.1.5</span></h1>
+<h1>zenX Fraud Guard<span class="zfg-ver">v1.1.6</span></h1>
 <p class="zfg-sub">Every new checkout order is risk-scored. High-risk orders
 <?php echo ($s['auto_hold_high'] === '1') ? 'move to <strong>Held for Review</strong> automatically' : 'are flagged (auto-hold is off)'; ?>.
 <strong>Shipping labels are blocked on Held for Review orders and open HIGH flags until cleared and released to Processing.</strong></p>
@@ -293,7 +293,8 @@ body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
     }
     $rows = $db->Execute("SELECT f.*, o.customers_name, o.orders_status, o.date_purchased, o.payment_method"
         . " FROM " . $t['flags'] . " f LEFT JOIN " . TABLE_ORDERS . " o ON o.orders_id = f.orders_id"
-        . " WHERE " . $where . " ORDER BY FIELD(f.level,'high','medium','low'), f.score DESC, f.orders_id DESC LIMIT 200");
+        . " WHERE " . $where . " ORDER BY FIELD(f.level,'high','medium','low'), f.score DESC, f.orders_id DESC LIMIT "
+        . max(1, min(10000, (int)($s['queue_limit'] ?? 200))));
     $chipCounts = ['open' => $counts['open'], 'cleared' => $counts['cleared'],
         'confirmed' => $counts['confirmed'],
         'all' => $counts['open'] + $counts['cleared'] + $counts['confirmed']];
@@ -396,11 +397,18 @@ Void/refund payment automatically<?php echo in_array($pay['gateway'], ['authoriz
     $fields = [
         'medium_threshold' => ['Medium risk at score', 'Score at or above this is flagged medium.'],
         'high_threshold' => ['High risk at score', 'Score at or above this is high: auto-held (if on) and labels blocked.'],
-        'held_status_id' => ['Held status ID', '0 = find the status named "Held for Review".'],
-        'release_status_id' => ['Release status ID', '0 = find the status named "Processing".'],
+        'held_status_id' => ['Held status ID', '0 = find the held status name below.'],
+        'held_status_name' => ['Held status name', 'Order status name for held orders.'],
+        'release_status_id' => ['Release status ID', '0 = find the release status name below.'],
+        'release_status_name' => ['Release status name', 'Order status name a cleared order is released to.'],
         'alert_email' => ['Alert email', 'Blank = store owner email.'],
         'alert_min_level' => ['Alert at level', 'Email alerts start at this risk level.'],
+        'alert_subject_template' => ['Alert email subject', 'Placeholders: {order_id}, {level}, {score}.'],
+        'alert_body_template' => ['Alert email body', 'Placeholders: {order_id}, {customer_name}, {customer_email}, {total}, {score}, {level}, {level_lower}, {reasons}, {held_status_name}, {release_status_name}.'],
+        'label_block_held_message' => ['Label-block message (held order)', 'Shown when labels are blocked on a held order. Placeholders: {order_id}, {held_status_name}, {release_status_name}.'],
+        'label_block_flag_message' => ['Label-block message (open HIGH flag)', 'Shown when labels are blocked by an open HIGH flag. Placeholders: {order_id}, {held_status_name}, {release_status_name}.'],
         'pts_gateway_held' => ['Gateway held for review points', 'Payment gateway held the charge for review.'],
+        'gateway_held_history_phrase' => ['Gateway-held history phrase', 'Order-history text that means the gateway held the charge. Blank = skip the history match.'],
         'pts_avs_mismatch' => ['AVS mismatch points', 'Billing ZIP/address did not match the card.'],
         'pts_avs_partial' => ['AVS partial points', 'Only part of the AVS check matched.'],
         'pts_cvv_mismatch' => ['CVV mismatch points', 'Card security code did not match.'],
@@ -410,7 +418,11 @@ Void/refund payment automatically<?php echo in_array($pay['gateway'], ['authoriz
         'pts_bill_ship_state' => ['Billing/delivery state differ points', ''],
         'pts_bill_ship_name' => ['Billing/delivery name differ points', ''],
         'pts_disposable_email' => ['Disposable email points', 'Throwaway email domain.'],
+        'disposable_email_domains' => ['Disposable email domains', 'Comma list of throwaway email domains.'],
         'pts_free_email_high' => ['Free email + high value points', 'Free email provider on a high-value order.'],
+        'free_email_domains' => ['Free email domains', 'Comma list of free email provider domains.'],
+        'free_email_min_amount' => ['Free email minimum amount ($)', 'Order total at or above this counts. Blank = reuse the first-order amount.'],
+        'postcode_compare_length' => ['Postcode compare length', 'Digits compared for billing/delivery ZIP and postcode blocklist checks.'],
         'pts_guest' => ['Guest checkout points', 'No account was created.'],
         'pts_new_account' => ['New account points', 'Account created inside the window below.'],
         'new_account_hours' => ['New account window (hours)', ''],
@@ -424,31 +436,38 @@ Void/refund payment automatically<?php echo in_array($pay['gateway'], ['authoriz
         'pts_duplicate' => ['Duplicate total points', 'Same total seen again recently (possible card testing).'],
         'duplicate_hours' => ['Duplicate window (hours)', ''],
         'scan_days_default' => ['Default scan days', 'Pre-filled days on the Scan Orders tab.'],
-        'refunded_status_id' => ['Refunded status ID', 'Order moves here after a successful void/refund. 0 = find the status named "Refunded".'],
+        'queue_limit' => ['Review queue rows shown', 'Most flags listed in the Review Queue.'],
+        'audit_limit' => ['Audit rows shown', 'Most audit rows listed.'],
+        'scan_limit' => ['Scan order limit', 'Most orders scored in one scan.'],
+        'refunded_status_id' => ['Refunded status ID', 'Order moves here after a successful void/refund. 0 = find the refunded status name below.'],
+        'refunded_status_name' => ['Refunded status name', 'Order status name after a successful void/refund.'],
         'exempt_payment_codes' => ['Exempt payment module codes', 'Comma list. POS / in-store methods are exempt by default and never scored.'],
         'alert_snooze_days' => ['Remind-me-in day choices', 'Your own snooze choices for the Orders banner, comma list of days (1-365, up to 10).'],
     ];
     $sections = [
         ['general', 'General & thresholds', 'On/off, auto-hold, and where the medium/high lines sit.', true,
-            ['medium_threshold', 'high_threshold', 'held_status_id', 'release_status_id']],
+            ['medium_threshold', 'high_threshold', 'held_status_id', 'held_status_name',
+             'release_status_id', 'release_status_name']],
         ['alerts', 'Email alerts', 'Who gets told, and at what risk level.', true,
-            ['alert_email', 'alert_min_level']],
+            ['alert_email', 'alert_min_level', 'alert_subject_template', 'alert_body_template',
+             'label_block_held_message', 'label_block_flag_message']],
         ['banner', 'Orders banner', 'The open-flag banner at the top of the Orders page.', true,
             ['alert_snooze_days']],
         ['gateway', 'Gateway & card checks', 'Signals from the payment gateway itself - usually the strongest.', true,
-            ['pts_gateway_held', 'pts_avs_mismatch', 'pts_avs_partial', 'pts_cvv_mismatch', 'pts_same_card_diff_email']],
+            ['pts_gateway_held', 'gateway_held_history_phrase', 'pts_avs_mismatch', 'pts_avs_partial', 'pts_cvv_mismatch', 'pts_same_card_diff_email']],
         ['identity', 'Address & identity', 'Billing vs delivery and email signals. Mismatches are often legit - verify by phone.', false,
             ['pts_blocklist', 'pts_bill_ship_postcode', 'pts_bill_ship_state', 'pts_bill_ship_name',
-             'pts_disposable_email', 'pts_free_email_high', 'pts_guest']],
+             'pts_disposable_email', 'disposable_email_domains', 'pts_free_email_high',
+             'free_email_domains', 'free_email_min_amount', 'postcode_compare_length', 'pts_guest']],
         ['value', 'Account & order value', 'New accounts, first orders, and big tickets.', false,
             ['pts_new_account', 'new_account_hours', 'pts_first_order_high', 'first_order_amount',
              'pts_high_value', 'high_value_amount']],
         ['velocity', 'Velocity & duplicates', 'Repeat attempts in a short window.', false,
             ['pts_velocity', 'velocity_count', 'velocity_hours', 'pts_duplicate', 'duplicate_hours']],
         ['scan', 'Scan & exemptions', 'Scan defaults and payment methods that are never scored.', false,
-            ['scan_days_default', 'exempt_payment_codes']],
+            ['scan_days_default', 'queue_limit', 'audit_limit', 'scan_limit', 'exempt_payment_codes']],
         ['refunds', 'Confirm fraud: void / refund', 'When you confirm fraud, automatically void (unsettled) or refund (settled) the Authorize.Net / PayPal charge. The gateway status is checked first, so a retry can never credit twice. Other payment methods get manual instructions.', true,
-            ['refunded_status_id']],
+            ['refunded_status_id', 'refunded_status_name']],
     ];
 ?>
 <div class="zfg-card">
@@ -512,6 +531,9 @@ and re-scores - nothing changes until you press <strong>Save rules</strong> in t
 <option value="medium"<?php echo ($s[$k] ?? '') === 'medium' ? ' selected' : ''; ?>>medium</option>
 <option value="high"<?php echo ($s[$k] ?? '') === 'high' ? ' selected' : ''; ?>>high</option>
 </select>
+<?php } elseif (in_array($k, ['alert_body_template', 'label_block_held_message',
+    'label_block_flag_message', 'disposable_email_domains', 'free_email_domains'], true)) { ?>
+<textarea id="zfg-<?php echo $k; ?>" name="<?php echo $k; ?>" rows="4" style="width:100%"><?php echo zfg_e($s[$k] ?? ''); ?></textarea>
 <?php } else { ?>
 <input type="text" id="zfg-<?php echo $k; ?>" name="<?php echo $k; ?>" value="<?php echo zfg_e($s[$k] ?? ''); ?>"<?php echo is_numeric($defaults[$k] ?? '') ? ' inputmode="numeric"' : ''; ?>>
 <?php } ?>
@@ -590,7 +612,8 @@ no alert emails are sent, and labels are not touched.</div>
 </div>
 
 <?php } elseif ($tab === 'audit') {
-    $rows = $db->Execute("SELECT * FROM " . $t['audit'] . " ORDER BY audit_id DESC LIMIT 200");
+    $rows = $db->Execute("SELECT * FROM " . $t['audit'] . " ORDER BY audit_id DESC LIMIT "
+        . max(1, min(10000, (int)($s['audit_limit'] ?? 200))));
 ?>
 <div class="zfg-card">
 <div class="zfg-toolbar"><div class="grow"><label for="zfgAuditSearch">Search audit log</label>
