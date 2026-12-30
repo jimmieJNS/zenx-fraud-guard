@@ -46,6 +46,14 @@ Plugin Manager > Uninstall. Flag, blocklist and audit tables are kept;
 delete them manually only if you are sure you no longer need the history.
 
 
+## v1.1.5 (2026-12-30)
+
+Banner settings on the **Rules** tab (Orders banner section): **Show open-flag banner** on/off (off = don't show the banner at all; the Review Queue still works) and your own **Remind-me-in day choices** (comma list, 1-365 days, up to 10; default 5,10,15,20,25). Defaults are shown beside each field.
+
+## v1.1.4 (2026-12-30)
+
+Snooze timer on the alert banner: **Remind me in 5 / 10 / 15 / 20 / 25 days** hides the shown alert(s) for your admin account until that date, then it returns. Other alerts still show. The **× Remind me next time** button still hides it for that page view only. Snoozing changes nothing underneath.
+
 ## v1.1.3 (2026-12-30)
 
 When Fraud Guard flags are open, the admin Orders page shows an inline banner at the top: **Fraud Guard: N open flag(s) (#order) - review**, linking to the review queue. The **× Remind me next time** button hides it for that page view only so it never covers your work; it comes back next time you open Orders until the flags are dealt with. Dismissing it does not change any order or flag.

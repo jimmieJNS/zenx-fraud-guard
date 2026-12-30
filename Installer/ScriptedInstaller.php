@@ -7,6 +7,7 @@ class ScriptedInstaller extends ScriptedInstallBase
     protected function executeInstall()
     {
         global $db;
+        $db->Execute("CREATE TABLE IF NOT EXISTS " . (defined('DB_PREFIX') ? DB_PREFIX : '') . "zenx_fraud_alert_snoozes (admin_id int NOT NULL, alert_key int NOT NULL, snooze_until date NOT NULL, date_created datetime NOT NULL, PRIMARY KEY (admin_id, alert_key)) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4");
         if (!defined('IS_ADMIN_FLAG')) define('IS_ADMIN_FLAG', true);
         require_once dirname(__DIR__) . '/catalog/includes/classes/ZenxFraudGuardManager.php';
         ZenxFraudGuardManager::ensureSchema();

@@ -59,6 +59,8 @@ class ZenxFraudGuardManager
             'auto_void_refund' => '1',        // confirm fraud also voids/refunds the gateway charge
             'refunded_status_id' => '0',      // 0 = find "Refunded" by name
             'exempt_payment_codes' => 'posinstorecash,posinstorecard,posinstorepayment,zenx_pos,moneyorder,zenx_check',
+            'alert_banner_enabled' => '1',    // open-flag banner on Orders page
+            'alert_snooze_days' => '5,10,15,20,25', // Remind-me-in choices (days)
         ];
     }
 
@@ -164,12 +166,36 @@ class ZenxFraudGuardManager
         foreach (self::defaults() as $k => $def) {
             if (!array_key_exists($k, $values)) continue;
             $v = trim((string)$values[$k]);
-            if (is_numeric($def) && $k !== 'alert_email') $v = (string)max(0, (float)$v);
+            if ($k === 'alert_banner_enabled') $v = ($v === '1') ? '1' : '0';
+            elseif ($k === 'alert_snooze_days') $v = implode(',', self::snoozeDayChoices($v));
+            elseif (is_numeric($def) && $k !== 'alert_email') $v = (string)max(0, (float)$v);
             $db->Execute("INSERT INTO " . self::tables()['settings']
                 . " (setting_key, setting_value) VALUES ('" . zen_db_input($k) . "', '"
                 . zen_db_input($v) . "') ON DUPLICATE KEY UPDATE setting_value = '"
                 . zen_db_input($v) . "'");
         }
+    }
+
+    /** Parse a comma list of snooze day choices: positive whole days,
+     *  capped at 365, de-duplicated, sorted, at most 10 choices.
+     *  Empty/invalid input falls back to the default 5,10,15,20,25. */
+    public static function snoozeDayChoices($raw = null): array
+    {
+        if ($raw === null) {
+            $s = self::settings();
+            $raw = (string)($s['alert_snooze_days'] ?? '');
+        }
+        $days = [];
+        foreach (explode(',', (string)$raw) as $part) {
+            $part = trim($part);
+            if ($part === '' || !ctype_digit($part)) continue;
+            $d = (int)$part;
+            if ($d >= 1 && $d <= 365) $days[$d] = $d;
+        }
+        $days = array_values($days);
+        sort($days);
+        $days = array_slice($days, 0, 10);
+        return $days !== [] ? $days : [5, 10, 15, 20, 25];
     }
 
     public static function audit(string $who, string $action, int $ordersId, string $detail): void

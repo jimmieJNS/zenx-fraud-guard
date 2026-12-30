@@ -76,7 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach (array_keys(ZenxFraudGuardManager::defaults()) as $k) {
             $vals[$k] = (string)($_POST[$k] ?? '');
         }
-        foreach (['enabled', 'auto_hold_high', 'alert_email_enabled', 'auto_void_refund'] as $cb) {
+        foreach (['enabled', 'auto_hold_high', 'alert_email_enabled', 'auto_void_refund', 'alert_banner_enabled'] as $cb) {
             $vals[$cb] = !empty($_POST[$cb]) ? '1' : '0';
         }
         ZenxFraudGuardManager::saveSettings($vals);
@@ -264,7 +264,7 @@ body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
 <body>
 <?php require DIR_WS_INCLUDES . 'header.php'; ?>
 <div class="zenx-fg">
-<h1>zenX Fraud Guard<span class="zfg-ver">v1.1.3</span></h1>
+<h1>zenX Fraud Guard<span class="zfg-ver">v1.1.5</span></h1>
 <p class="zfg-sub">Every new checkout order is risk-scored. High-risk orders
 <?php echo ($s['auto_hold_high'] === '1') ? 'move to <strong>Held for Review</strong> automatically' : 'are flagged (auto-hold is off)'; ?>.
 <strong>Shipping labels are blocked on Held for Review orders and open HIGH flags until cleared and released to Processing.</strong></p>
@@ -426,12 +426,15 @@ Void/refund payment automatically<?php echo in_array($pay['gateway'], ['authoriz
         'scan_days_default' => ['Default scan days', 'Pre-filled days on the Scan Orders tab.'],
         'refunded_status_id' => ['Refunded status ID', 'Order moves here after a successful void/refund. 0 = find the status named "Refunded".'],
         'exempt_payment_codes' => ['Exempt payment module codes', 'Comma list. POS / in-store methods are exempt by default and never scored.'],
+        'alert_snooze_days' => ['Remind-me-in day choices', 'Your own snooze choices for the Orders banner, comma list of days (1-365, up to 10).'],
     ];
     $sections = [
         ['general', 'General & thresholds', 'On/off, auto-hold, and where the medium/high lines sit.', true,
             ['medium_threshold', 'high_threshold', 'held_status_id', 'release_status_id']],
         ['alerts', 'Email alerts', 'Who gets told, and at what risk level.', true,
             ['alert_email', 'alert_min_level']],
+        ['banner', 'Orders banner', 'The open-flag banner at the top of the Orders page.', true,
+            ['alert_snooze_days']],
         ['gateway', 'Gateway & card checks', 'Signals from the payment gateway itself - usually the strongest.', true,
             ['pts_gateway_held', 'pts_avs_mismatch', 'pts_avs_partial', 'pts_cvv_mismatch', 'pts_same_card_diff_email']],
         ['identity', 'Address & identity', 'Billing vs delivery and email signals. Mismatches are often legit - verify by phone.', false,
@@ -465,7 +468,7 @@ and re-scores - nothing changes until you press <strong>Save rules</strong> in t
 <input type="hidden" name="securityToken" value="<?php echo $token; ?>">
 <?php foreach ($sections as $sec) { [$secId, $secTitle, $secHelp, $secOpen, $secKeys] = $sec; ?>
 <details class="zfg-set-section" id="zfg-sec-<?php echo $secId; ?>"<?php echo $secOpen ? ' open' : ''; ?>>
-<summary><span class="zfg-set-title"><?php echo zfg_e($secTitle); ?></span><span class="zfg-set-badge"><?php echo count($secKeys) + ($secId === 'general' ? 2 : (($secId === 'alerts' || $secId === 'refunds') ? 1 : 0)); ?> settings</span>
+<summary><span class="zfg-set-title"><?php echo zfg_e($secTitle); ?></span><span class="zfg-set-badge"><?php echo count($secKeys) + ($secId === 'general' ? 2 : (($secId === 'alerts' || $secId === 'refunds' || $secId === 'banner') ? 1 : 0)); ?> settings</span>
 <span class="zfg-set-help"><?php echo zfg_e($secHelp); ?></span></summary>
 <div class="zfg-set-body">
 <?php if ($secId === 'general') { ?>
@@ -490,6 +493,13 @@ and re-scores - nothing changes until you press <strong>Save rules</strong> in t
 <span class="help">Send an email when an order is flagged at or above the alert level.</span>
 <span class="zfg-set-key">alert_email_enabled</span></div>
 <div class="zfg-set-field"><input type="checkbox" id="zfg-alert_email_enabled" name="alert_email_enabled" value="1" <?php echo $s['alert_email_enabled'] === '1' ? 'checked' : ''; ?>></div></div>
+<?php } if ($secId === 'banner') { ?>
+<div class="zfg-set-row" data-search="show banner orders alert on off dont show">
+<div class="zfg-set-label"><label for="zfg-alert_banner_enabled">Show open-flag banner</label>
+<span class="help">Off = don't show the banner at all. The Review Queue still works. Default: on.</span>
+<span class="zfg-set-key">alert_banner_enabled</span></div>
+<div class="zfg-set-field"><input type="checkbox" id="zfg-alert_banner_enabled" name="alert_banner_enabled" value="1" <?php echo ($s['alert_banner_enabled'] ?? '1') === '1' ? 'checked' : ''; ?>>
+<span class="zfg-set-default">Default: on</span></div></div>
 <?php } ?>
 <?php foreach ($secKeys as $k) { [$label, $help] = $fields[$k]; ?>
 <div class="zfg-set-row" data-search="<?php echo zfg_e(strtolower($label . ' ' . $k . ' ' . $help)); ?>">
