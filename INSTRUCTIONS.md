@@ -1,5 +1,7 @@
 # zenX Fraud Guard - Instructions
 
+**Compatibility:** Zen Cart 2.0.0–2.2.3 (v1.1.1, 2026-12-23). Zen Cart 2.0.0-2.2.3 compatibility verified (manifest widened; no functional changes).
+
 ## Install
 1. Upload the `ZenxFraudGuard` folder to `zc_plugins/` on your store.
 2. Admin > Modules > Plugin Manager > zenX Fraud Guard > Install.
@@ -24,7 +26,13 @@ bottom bar - it warns while changes are unsaved.
 - **Clear - it's legit**: optionally releases Held -> Processing, which
   unblocks shipping labels.
 - **Confirm fraud**: order stays Held for Review (labels blocked); optionally
-  blocklists the email + IP so the next attempt scores maximum.
+  blocklists the email + IP so the next attempt scores maximum. With the
+  void/refund box checked (Rules > Confirm fraud: void / refund), the
+  Authorize.Net / PayPal charge is automatically voided if unsettled or
+  refunded if settled. The gateway status is checked first, so the
+  **Retry void/refund** button on a confirmed flag can never credit twice.
+  If the result is unclear, nothing is credited and the message tells you
+  what to do in the gateway panel. Success moves the order to Refunded.
 - If the gateway held the charge, approve or void it in the gateway panel
   as well. Never ship a held order because the customer is rushing you.
 

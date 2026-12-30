@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             . ($rel ? ' and released to Processing - labels unblocked.' : '.'), 'success');
         $tab = 'queue';
     } elseif ($action === 'confirm' && $oid > 0) {
-        ZenxFraudGuardManager::confirmFlag($oid, $adminName, $note);
+        $refund = ZenxFraudGuardManager::confirmFlag($oid, $adminName, $note, !empty($_POST['auto_refund']));
         if (!empty($_POST['block_email'])) {
             $o = $db->Execute("SELECT customers_email_address, ip_address FROM " . TABLE_ORDERS
                 . " WHERE orders_id = " . $oid);
@@ -46,7 +46,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
-        $messageStack->add_session('Order #' . $oid . ' confirmed fraud and held. Do not ship.', 'success');
+        $refundType = in_array($refund['outcome'], ['voided', 'refunded', 'already'], true) ? 'success'
+            : (in_array($refund['outcome'], ['manual', 'skipped'], true) ? 'warning' : 'error');
+        $messageStack->add_session('Order #' . $oid . ' confirmed fraud - do not ship. '
+            . $refund['message'], $refundType);
+        $tab = 'queue';
+    } elseif ($action === 'retry_refund' && $oid > 0) {
+        $refund = ZenxFraudGuardManager::retryRefund($oid, $adminName);
+        $refundType = in_array($refund['outcome'], ['voided', 'refunded', 'already'], true) ? 'success'
+            : (in_array($refund['outcome'], ['manual', 'skipped'], true) ? 'warning' : 'error');
+        $messageStack->add_session('Order #' . $oid . ' void/refund retry: '
+            . $refund['message'], $refundType);
         $tab = 'queue';
     } elseif ($action === 'hold' && $oid > 0) {
         $s = ZenxFraudGuardManager::settings();
@@ -65,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach (array_keys(ZenxFraudGuardManager::defaults()) as $k) {
             $vals[$k] = (string)($_POST[$k] ?? '');
         }
-        foreach (['enabled', 'auto_hold_high', 'alert_email_enabled'] as $cb) {
+        foreach (['enabled', 'auto_hold_high', 'alert_email_enabled', 'auto_void_refund'] as $cb) {
             $vals[$cb] = !empty($_POST[$cb]) ? '1' : '0';
         }
         ZenxFraudGuardManager::saveSettings($vals);
@@ -120,7 +130,7 @@ $token = htmlspecialchars((string)($_SESSION['securityToken'] ?? ''), ENT_QUOTES
 ?>
 <?php require DIR_WS_INCLUDES . 'admin_html_head.php'; ?>
 <style>
-/* zenX Fraud Guard v1.0.1 admin layout (Quote-to-Order style): pill tabs,
+/* zenX Fraud Guard v1.1.0 admin layout (Quote-to-Order style): pill tabs,
    stat cards, label-left setting rows, sticky save bar, explicit dark mode. */
 .zenx-fg{--fg-card:#fff;--fg-text:#1c2733;--fg-muted:#5b6b7d;--fg-border:#dbe3ec;
  --fg-soft:#f4f6f9;--fg-input:#fff;--fg-accent:#b42318;--fg-accent-text:#b42318;
@@ -253,7 +263,7 @@ body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
 <body>
 <?php require DIR_WS_INCLUDES . 'header.php'; ?>
 <div class="zenx-fg">
-<h1>zenX Fraud Guard<span class="zfg-ver">v1.0.1</span></h1>
+<h1>zenX Fraud Guard<span class="zfg-ver">v1.1.1</span></h1>
 <p class="zfg-sub">Every new checkout order is risk-scored. High-risk orders
 <?php echo ($s['auto_hold_high'] === '1') ? 'move to <strong>Held for Review</strong> automatically' : 'are flagged (auto-hold is off)'; ?>.
 <strong>Shipping labels are blocked on Held for Review orders and open HIGH flags until cleared and released to Processing.</strong></p>
@@ -311,10 +321,24 @@ body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
 while (!$rows->EOF) {
     $f = $rows->fields;
     $reasons = json_decode((string)$f['reasons'], true) ?: [];
+    $pay = ZenxFraudGuardManager::paymentPreview((int)$f['orders_id']);
+    $payLine = $pay['label'] . ' $' . number_format((float)$pay['amount'], 2)
+        . ($pay['last4'] !== '' ? ' \u2022' . $pay['last4'] : '')
+        . ($pay['ref_trans_id'] !== '' ? ' TransID ' . $pay['ref_trans_id'] : '')
+        . ($pay['detail'] !== '' ? ' (' . $pay['detail'] . ')' : '');
+    $lastRefund = ZenxFraudGuardManager::latestRefund((int)$f['orders_id']);
+    $confirmText = 'Confirm order #' . (int)$f['orders_id'] . ' as fraud? It must not ship. '
+        . (in_array($pay['gateway'], ['authorizenet', 'paypal'], true)
+            ? 'This will automatically VOID (unsettled) or REFUND (settled) the '
+                . $pay['label'] . ' charge of $' . number_format((float)$pay['amount'], 2) . '.'
+            : 'No automatic refund is possible for this payment - you will get manual instructions.');
 ?>
 <tr data-zfg-row data-level="<?php echo zfg_e($f['level']); ?>">
 <td><strong>#<?php echo (int)$f['orders_id']; ?></strong><br><?php echo zfg_e($f['date_purchased']); ?><br>
 $<?php echo number_format((float)$f['order_total'], 2); ?><br><?php echo zfg_e($f['payment_method']); ?><br>
+<span class="hint"><?php echo zfg_e($payLine); ?></span><br>
+<?php if ($lastRefund) { ?><span class="hint">Void/refund: <?php echo zfg_e($lastRefund['status']); ?>
+<?php echo zfg_e($lastRefund['action']); ?> <?php echo zfg_e($lastRefund['detail']); ?></span><br><?php } ?>
 <a href="<?php echo zen_href_link(FILENAME_ORDERS, 'oID=' . (int)$f['orders_id'] . '&action=edit'); ?>">Open order</a></td>
 <td><span class="badge b-<?php echo zfg_e($f['level']); ?>"><?php echo strtoupper(zfg_e($f['level'])); ?> <?php echo (int)$f['score']; ?></span><br>
 <span class="badge b-<?php echo zfg_e($f['status']); ?>"><?php echo zfg_e($f['status']); ?></span></td>
@@ -333,11 +357,14 @@ $<?php echo number_format((float)$f['order_total'], 2); ?><br><?php echo zfg_e($
 <label class="zfg-check"><input type="checkbox" name="release" value="1" checked> Release Held → Processing</label>
 <button class="good" name="zfg_action" value="clear">Clear - it's legit</button>
 </form>
-<form method="post" data-confirm="Confirm order #<?php echo (int)$f['orders_id']; ?> as fraud? It stays held and must not ship.">
+<form method="post" data-confirm="<?php echo zfg_e($confirmText); ?>">
 <input type="hidden" name="securityToken" value="<?php echo $token; ?>">
 <input type="hidden" name="orders_id" value="<?php echo (int)$f['orders_id']; ?>">
 <input type="text" name="note" placeholder="Note"><br>
 <label class="zfg-check"><input type="checkbox" name="block_email" value="1" checked> Blocklist email + IP</label>
+<label class="zfg-check"><input type="checkbox" name="auto_refund" value="1" <?php echo ($s['auto_void_refund'] ?? '1') === '1' ? 'checked' : ''; ?>>
+Void/refund payment automatically<?php echo in_array($pay['gateway'], ['authorizenet', 'paypal'], true)
+    ? ' (' . zfg_e($pay['label']) . ' $' . number_format((float)$pay['amount'], 2) . ')' : ''; ?></label>
 <button class="danger" name="zfg_action" value="confirm">Confirm fraud - do not ship</button>
 </form>
 <form method="post">
@@ -347,9 +374,12 @@ $<?php echo number_format((float)$f['order_total'], 2); ?><br><?php echo zfg_e($
 <button class="grey" name="zfg_action" value="rescore">Re-score</button>
 </form>
 <?php } else { ?>
-<form method="post">
+<form method="post" data-confirm="Retry the automatic void/refund for order #<?php echo (int)$f['orders_id']; ?>? The gateway status is checked first, so it cannot credit twice.">
 <input type="hidden" name="securityToken" value="<?php echo $token; ?>">
 <input type="hidden" name="orders_id" value="<?php echo (int)$f['orders_id']; ?>">
+<?php if ($f['status'] === 'confirmed') { ?>
+<button class="danger" name="zfg_action" value="retry_refund">Retry void/refund</button>
+<?php } ?>
 <button class="grey" name="zfg_action" value="rescore">Re-score</button>
 </form>
 <?php } ?>
@@ -393,6 +423,7 @@ $<?php echo number_format((float)$f['order_total'], 2); ?><br><?php echo zfg_e($
         'pts_duplicate' => ['Duplicate total points', 'Same total seen again recently (possible card testing).'],
         'duplicate_hours' => ['Duplicate window (hours)', ''],
         'scan_days_default' => ['Default scan days', 'Pre-filled days on the Scan Orders tab.'],
+        'refunded_status_id' => ['Refunded status ID', 'Order moves here after a successful void/refund. 0 = find the status named "Refunded".'],
         'exempt_payment_codes' => ['Exempt payment module codes', 'Comma list. POS / in-store methods are exempt by default and never scored.'],
     ];
     $sections = [
@@ -412,6 +443,8 @@ $<?php echo number_format((float)$f['order_total'], 2); ?><br><?php echo zfg_e($
             ['pts_velocity', 'velocity_count', 'velocity_hours', 'pts_duplicate', 'duplicate_hours']],
         ['scan', 'Scan & exemptions', 'Scan defaults and payment methods that are never scored.', false,
             ['scan_days_default', 'exempt_payment_codes']],
+        ['refunds', 'Confirm fraud: void / refund', 'When you confirm fraud, automatically void (unsettled) or refund (settled) the Authorize.Net / PayPal charge. The gateway status is checked first, so a retry can never credit twice. Other payment methods get manual instructions.', true,
+            ['refunded_status_id']],
     ];
 ?>
 <div class="zfg-card">
@@ -431,7 +464,7 @@ and re-scores - nothing changes until you press <strong>Save rules</strong> in t
 <input type="hidden" name="securityToken" value="<?php echo $token; ?>">
 <?php foreach ($sections as $sec) { [$secId, $secTitle, $secHelp, $secOpen, $secKeys] = $sec; ?>
 <details class="zfg-set-section" id="zfg-sec-<?php echo $secId; ?>"<?php echo $secOpen ? ' open' : ''; ?>>
-<summary><span class="zfg-set-title"><?php echo zfg_e($secTitle); ?></span><span class="zfg-set-badge"><?php echo count($secKeys) + ($secId === 'general' ? 2 : ($secId === 'alerts' ? 1 : 0)); ?> settings</span>
+<summary><span class="zfg-set-title"><?php echo zfg_e($secTitle); ?></span><span class="zfg-set-badge"><?php echo count($secKeys) + ($secId === 'general' ? 2 : (($secId === 'alerts' || $secId === 'refunds') ? 1 : 0)); ?> settings</span>
 <span class="zfg-set-help"><?php echo zfg_e($secHelp); ?></span></summary>
 <div class="zfg-set-body">
 <?php if ($secId === 'general') { ?>
@@ -444,6 +477,12 @@ and re-scores - nothing changes until you press <strong>Save rules</strong> in t
 <span class="help">Pending/Processing → Held for Review. Labels stay blocked until released.</span>
 <span class="zfg-set-key">auto_hold_high</span></div>
 <div class="zfg-set-field"><input type="checkbox" id="zfg-auto_hold_high" name="auto_hold_high" value="1" <?php echo $s['auto_hold_high'] === '1' ? 'checked' : ''; ?>></div></div>
+<?php } if ($secId === 'refunds') { ?>
+<div class="zfg-set-row" data-search="auto void refund confirm fraud authorizenet paypal">
+<div class="zfg-set-label"><label for="zfg-auto_void_refund">Auto void/refund on confirm fraud</label>
+<span class="help">Pre-checks the void/refund box in the Review Queue. You can still uncheck it per order.</span>
+<span class="zfg-set-key">auto_void_refund</span></div>
+<div class="zfg-set-field"><input type="checkbox" id="zfg-auto_void_refund" name="auto_void_refund" value="1" <?php echo ($s['auto_void_refund'] ?? '1') === '1' ? 'checked' : ''; ?>></div></div>
 <?php } if ($secId === 'alerts') { ?>
 <div class="zfg-set-row" data-search="email alert new flag">
 <div class="zfg-set-label"><label for="zfg-alert_email_enabled">Email alert on new flag</label>
@@ -574,6 +613,11 @@ open high flag, until you clear the flag and release the order to Processing.</l
 <strong>Confirm fraud</strong> keeps it held and can blocklist their email + IP.</li>
 <li>If the gateway held the charge, also approve or void it in your payment gateway panel -
 clearing here does not release gateway funds.</li>
+<li><strong>Confirm fraud</strong> automatically voids (unsettled) or refunds (settled) the
+Authorize.Net / PayPal charge when the void/refund box is checked - the gateway status is read
+first, so pressing <strong>Retry void/refund</strong> on a confirmed flag can never credit twice.
+If anything is unclear it stops, credits nothing, and tells you exactly what to do manually.
+After a successful void/refund the order moves to Refunded; otherwise it stays Held for Review.</li>
 <li>POS / in-store payment methods are exempt by default (Rules tab).</li>
 </ol></div></details>
 <p class="zfg-note">Fraud Guard is a warning system, not proof of fraud. A billing/delivery mismatch is

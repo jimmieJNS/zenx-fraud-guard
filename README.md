@@ -1,6 +1,6 @@
 # zenX Fraud Guard
 
-Credit-card fraud detection for Zen Cart 2.2.x. Every new checkout order is
+Credit-card fraud detection for Zen Cart 2.0.0–2.2.3. Every new checkout order is
 risk-scored; high-risk orders can auto-move to **Held for Review**, shipping
 labels are blocked while held, and staff work a review queue in
 **Tools > zenX Fraud Guard**.
@@ -18,6 +18,18 @@ labels are blocked while held, and staff work a review queue in
 
 Every rule's points and every threshold is configurable; 0 points disables a rule.
 
+## Confirm fraud: automatic void / refund (v1.1.1)
+Confirming fraud can automatically **void** the charge when it has not
+settled yet, or **refund** it when it has - Authorize.Net (checkout and
+POS charges) and PayPal Restful (capture refund, authorization void).
+The gateway status is read first and a claim row + idempotency key stop
+double credits, so **Retry void/refund** on a confirmed flag is safe.
+Anything unclear (connection lost, amount mismatch, gateway-held charge
+that will not void, other payment methods) credits nothing and shows
+exact manual instructions. Success moves the order to **Refunded**;
+failure leaves it **Held for Review** with labels blocked. Every attempt
+is in the Audit Log and the order history.
+
 ## Admin (tabbed, v1.0.1 layout)
 Summary stat cards (open / high / medium / cleared / confirmed / blocklisted)
 sit above pill tabs. Lists have search/filter; Rules are grouped into
@@ -25,7 +37,7 @@ expandable sections with a settings search and a sticky save bar that warns
 about unsaved changes. Readable in dark and light admin themes.
 
 - **Review Queue** - open flags with reasons; Clear (release Held -> Processing),
-  Confirm fraud (stay held + optional blocklist), Hold, Re-score
+  Confirm fraud (stay held + optional blocklist + auto void/refund), Hold, Re-score
 - **Rules** - enable, auto-hold, alerts, points, thresholds, exempt payment codes
 - **Blocklist** - email / IP / phone / ZIP
 - **Scan Orders** - score recent orders (flag only, never moves old orders)
