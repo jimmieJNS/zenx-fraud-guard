@@ -65,8 +65,7 @@ class ZenxFraudGuardManager
             'free_email_domains' => 'gmail.com,yahoo.com,hotmail.com,outlook.com,aol.com,icloud.com',
             'free_email_min_amount' => '',    // blank = reuse first_order_amount
             'gateway_held_history_phrase' => 'Held for review', // blank = skip history match
-            'queue_limit' => '200',           // review queue rows shown
-            'audit_limit' => '200',           // audit rows shown
+            'list_per_page' => '25',          // queue / audit rows per admin page
             'scan_limit' => '2000',           // most orders per scan
             'postcode_compare_length' => '5', // digits compared for ZIP/postcode
             'alert_subject_template' => 'Fraud Guard: order #{order_id} flagged {level} (score {score})',
@@ -188,7 +187,9 @@ class ZenxFraudGuardManager
             $v = trim((string)$values[$k]);
             if ($k === 'alert_banner_enabled') $v = ($v === '1') ? '1' : '0';
             elseif ($k === 'alert_snooze_days') $v = implode(',', self::snoozeDayChoices($v));
-            elseif (in_array($k, ['queue_limit', 'audit_limit', 'scan_limit'], true)) {
+            elseif ($k === 'list_per_page') {
+                $v = (string)max(5, min(200, (int)$v));
+            } elseif ($k === 'scan_limit') {
                 $v = (string)max(1, min(10000, (int)$v));
             } elseif ($k === 'postcode_compare_length') {
                 $v = (string)max(1, min(10, (int)$v));

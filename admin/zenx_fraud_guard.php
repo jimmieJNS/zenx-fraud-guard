@@ -127,6 +127,42 @@ while (!$r->EOF) {
 }
 $rb = $db->Execute("SELECT COUNT(*) AS c FROM " . $t['blocklist']);
 $counts['blocked'] = $rb->EOF ? 0 : (int)$rb->fields['c'];
+$counts['archived'] = $counts['cleared'] + $counts['confirmed'];
+$counts['all'] = $counts['open'] + $counts['archived'];
+$ra = $db->Execute("SELECT COUNT(*) AS c FROM " . $t['audit']);
+$counts['audit'] = $ra->EOF ? 0 : (int)$ra->fields['c'];
+// List pagination: per-page setting (default 25), 10/25/50/100 override.
+$perPageSetting = max(5, min(200, (int)($s['list_per_page'] ?? 25)));
+$perPage = in_array((int)($_GET['per_page'] ?? 0), [10, 25, 50, 100], true)
+    ? (int)$_GET['per_page'] : $perPageSetting;
+$zfgValidDate = static fn($v) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)
+    && checkdate((int)substr($v, 5, 2), (int)substr($v, 8, 2), (int)substr($v, 0, 4)) ? $v : '';
+$zfgPager = static function (array $params, int $cur, int $total) use ($perPage): string {
+    $pages = max(1, (int)ceil($total / $perPage));
+    $shown = $total === 0 ? 0 : min($perPage, $total - ($cur - 1) * $perPage);
+    $from = $total === 0 ? 0 : ($cur - 1) * $perPage + 1;
+    $html = '<nav class="zfg-pager" aria-label="List pages"><span>Showing '
+        . $from . '&ndash;' . ($total === 0 ? 0 : $from + $shown - 1)
+        . ' of ' . $total . ' &middot; Page ' . $cur . ' of ' . $pages . '</span> ';
+    $link = static function (int $p, string $label, bool $current = false) use ($params): string {
+        if ($current) return '<strong aria-current="page">' . zfg_e($label) . '</strong> ';
+        return '<a href="' . zen_href_link(FILENAME_ZENX_FRAUD_GUARD,
+            http_build_query($params + ['page' => $p])) . '">' . zfg_e($label) . '</a> ';
+    };
+    if ($cur > 1) $html .= $link($cur - 1, '‹ Prev');
+    $lo = max(1, min($cur - 2, $pages - 4));
+    for ($p = $lo; $p <= min($pages, $lo + 4); $p++) $html .= $link($p, (string)$p, $p === $cur);
+    if ($cur < $pages) $html .= $link($cur + 1, 'Next ›');
+    return $html . '</nav>';
+};
+$zfgPerPageOptions = static function () use ($perPage, $perPageSetting): string {
+    $html = '';
+    foreach (array_unique([$perPageSetting, 10, 25, 50, 100]) as $n) {
+        $html .= '<option value="' . (int)$n . '"'
+            . ($perPage === (int)$n ? ' selected' : '') . '>' . (int)$n . '</option>';
+    }
+    return $html;
+};
 $token = htmlspecialchars((string)($_SESSION['securityToken'] ?? ''), ENT_QUOTES, 'UTF-8');
 ?>
 <?php require DIR_WS_INCLUDES . 'admin_html_head.php'; ?>
@@ -180,6 +216,8 @@ body.zenx-admin-skin.zenx-dark .zenx-fg .zfg-ver,body.zenx-dark .zenx-fg .zfg-ve
 .zenx-fg .zfg-chip:hover{text-decoration:none}
 .zenx-fg .zfg-chip.active{background:var(--fg-accent);border-color:var(--fg-accent);color:#fff}
 .zenx-fg .zfg-chip .c{background:rgba(127,127,127,.22);border-radius:999px;padding:0 8px;font-size:12px}
+.zenx-fg .zfg-pager{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.75rem 0}
+.zenx-fg .zfg-pager a{padding:.35rem .7rem;border:1px solid var(--fg-border);border-radius:.5rem;text-decoration:none}
 .zenx-fg .zfg-toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:0 0 12px}
 .zenx-fg .zfg-toolbar .grow{flex:1 1 260px}
 .zenx-fg .zfg-toolbar label{margin-top:0}
@@ -264,7 +302,7 @@ body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
 <body>
 <?php require DIR_WS_INCLUDES . 'header.php'; ?>
 <div class="zenx-fg">
-<h1>zenX Fraud Guard<span class="zfg-ver">v1.1.6</span></h1>
+<h1>zenX Fraud Guard<span class="zfg-ver">v1.1.7</span></h1>
 <p class="zfg-sub">Every new checkout order is risk-scored. High-risk orders
 <?php echo ($s['auto_hold_high'] === '1') ? 'move to <strong>Held for Review</strong> automatically' : 'are flagged (auto-hold is off)'; ?>.
 <strong>Shipping labels are blocked on Held for Review orders and open HIGH flags until cleared and released to Processing.</strong></p>
@@ -274,35 +312,63 @@ body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
 <a class="zfg-stat s-medium" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=open'); ?>"><span class="n"><?php echo $counts['medium']; ?></span><span class="l">Open medium</span></a>
 <a class="zfg-stat s-cleared" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=cleared'); ?>"><span class="n"><?php echo $counts['cleared']; ?></span><span class="l">Cleared legit</span></a>
 <a class="zfg-stat s-confirmed" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=confirmed'); ?>"><span class="n"><?php echo $counts['confirmed']; ?></span><span class="l">Confirmed fraud</span></a>
+<a class="zfg-stat s-cleared" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=archived'); ?>"><span class="n"><?php echo $counts['archived']; ?></span><span class="l">Archived (reviewed)</span></a>
 <a class="zfg-stat s-blocked" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=blocklist'); ?>"><span class="n"><?php echo $counts['blocked']; ?></span><span class="l">Blocklisted</span></a>
 </div>
 <nav class="zfg-tabs">
-<?php foreach (['queue' => 'Review Queue (' . $counts['open'] . ')', 'rules' => 'Rules', 'blocklist' => 'Blocklist', 'scan' => 'Scan Orders', 'audit' => 'Audit Log', 'help' => 'Help'] as $k => $label) { ?>
+<?php foreach (['queue' => 'Review Queue (' . $counts['open'] . ' open)', 'rules' => 'Rules', 'blocklist' => 'Blocklist (' . $counts['blocked'] . ')', 'scan' => 'Scan Orders', 'audit' => 'Audit Log (' . $counts['audit'] . ')', 'help' => 'Help'] as $k => $label) { ?>
 <a class="<?php echo $tab === $k ? 'active' : ''; ?>" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=' . $k); ?>"><?php echo zfg_e($label); ?></a>
 <?php } ?>
 </nav>
 
 <?php if ($tab === 'queue') {
+    // Working list = open flags, highest risk first. Reviewed flags
+    // (cleared / confirmed) are the Archived list; nothing is deleted.
     $filter = (string)($_GET['status'] ?? 'open');
-    if (!in_array($filter, ['open', 'cleared', 'confirmed', 'all'], true)) $filter = 'open';
+    if (!in_array($filter, ['open', 'cleared', 'confirmed', 'archived', 'all'], true)) $filter = 'open';
     $q = trim((string)($_GET['q'] ?? ''));
-    $where = $filter === 'all' ? '1=1' : "f.status = '" . $filter . "'";
+    $level = (string)($_GET['level'] ?? '');
+    if (!in_array($level, ['high', 'medium', 'low'], true)) $level = '';
+    $fromDate = $zfgValidDate($_GET['from'] ?? '');
+    $toDate = $zfgValidDate($_GET['to'] ?? '');
+    $where = $filter === 'all' ? '1=1'
+        : ($filter === 'archived' ? "f.status IN ('cleared','confirmed')"
+        : "f.status = '" . $filter . "'");
+    if ($level !== '') $where .= " AND f.level = '" . $level . "'";
+    if ($fromDate !== '') $where .= " AND f.date_added >= '" . $fromDate . " 00:00:00'";
+    if ($toDate !== '') $where .= " AND f.date_added <= '" . $toDate . " 23:59:59'";
     if ($q !== '') {
-        $where .= " AND (f.orders_id = " . (int)$q . " OR f.customers_email LIKE '%"
-            . zen_db_input($q) . "%' OR o.customers_name LIKE '%" . zen_db_input($q) . "%')";
+        $where .= " AND (" . (preg_match('/\d/', $q) ? "f.orders_id = " . (int)preg_replace('/\D+/', '', $q) . " OR " : '') . "f.customers_email LIKE '%"
+            . zen_db_input($q) . "%' OR o.customers_name LIKE '%" . zen_db_input($q) . "%'"
+            . " OR f.reviewed_by LIKE '%" . zen_db_input($q) . "%')";
     }
+    $queueFrom = " FROM " . $t['flags'] . " f LEFT JOIN " . TABLE_ORDERS
+        . " o ON o.orders_id = f.orders_id WHERE " . $where;
+    $rc = $db->Execute("SELECT COUNT(*) AS c" . $queueFrom);
+    $totalFlags = $rc->EOF ? 0 : (int)$rc->fields['c'];
+    $page = min(max(1, (int)($_GET['page'] ?? 1)),
+        max(1, (int)ceil($totalFlags / $perPage)));
+    $orderBy = $filter === 'open'
+        ? "FIELD(f.level,'high','medium','low'), f.score DESC, f.orders_id DESC"
+        : "COALESCE(f.reviewed_at, f.date_added) DESC, f.orders_id DESC";
     $rows = $db->Execute("SELECT f.*, o.customers_name, o.orders_status, o.date_purchased, o.payment_method"
-        . " FROM " . $t['flags'] . " f LEFT JOIN " . TABLE_ORDERS . " o ON o.orders_id = f.orders_id"
-        . " WHERE " . $where . " ORDER BY FIELD(f.level,'high','medium','low'), f.score DESC, f.orders_id DESC LIMIT "
-        . max(1, min(10000, (int)($s['queue_limit'] ?? 200))));
+        . $queueFrom . " ORDER BY " . $orderBy
+        . " LIMIT " . $perPage . " OFFSET " . (($page - 1) * $perPage));
+    $queueParams = ['tab' => 'queue', 'status' => $filter];
+    if ($q !== '') $queueParams['q'] = $q;
+    if ($level !== '') $queueParams['level'] = $level;
+    if ($fromDate !== '') $queueParams['from'] = $fromDate;
+    if ($toDate !== '') $queueParams['to'] = $toDate;
+    if (isset($_GET['per_page'])) $queueParams['per_page'] = $perPage;
     $chipCounts = ['open' => $counts['open'], 'cleared' => $counts['cleared'],
-        'confirmed' => $counts['confirmed'],
-        'all' => $counts['open'] + $counts['cleared'] + $counts['confirmed']];
+        'confirmed' => $counts['confirmed'], 'archived' => $counts['archived'],
+        'all' => $counts['all']];
 ?>
 <div class="zfg-chips">
-<?php foreach (['open' => 'Open', 'cleared' => 'Cleared', 'confirmed' => 'Confirmed fraud', 'all' => 'All'] as $st => $stLabel) { ?>
+<?php foreach (['open' => 'Open', 'cleared' => 'Cleared', 'confirmed' => 'Confirmed fraud', 'archived' => 'Archived (reviewed)', 'all' => 'All'] as $st => $stLabel) { ?>
 <a class="zfg-chip<?php echo $filter === $st ? ' active' : ''; ?>"
- href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=' . $st . ($q !== '' ? '&q=' . urlencode($q) : '')); ?>"><?php echo $stLabel; ?> <span class="c"><?php echo $chipCounts[$st]; ?></span></a>
+ href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD,
+    http_build_query(['status' => $st] + $queueParams)); ?>"><?php echo $stLabel; ?> <span class="c"><?php echo $chipCounts[$st]; ?></span></a>
 <?php } ?>
 </div>
 <div class="zfg-card">
@@ -310,16 +376,24 @@ body.dark .zenx-fg .zfg-savebar.dirty-on .zfg-dirty{color:#fbbf24}
 <input type="hidden" name="cmd" value="zenx_fraud_guard"><input type="hidden" name="tab" value="queue">
 <input type="hidden" name="status" value="<?php echo zfg_e($filter); ?>">
 <div class="grow"><label for="zfgQ">Search queue</label>
-<input type="search" id="zfgQ" name="q" value="<?php echo zfg_e($q); ?>" placeholder="Order #, name or email" style="width:100%"></div>
-<div><label for="zfgLevel">Risk level (on this page)</label>
-<select id="zfgLevel" data-zfg-level><option value="">All levels</option>
-<option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
+<input type="search" id="zfgQ" name="q" value="<?php echo zfg_e($q); ?>" placeholder="Order #, name, email or reviewer" style="width:100%"></div>
+<div><label for="zfgLevel">Risk level</label>
+<select id="zfgLevel" name="level"><option value="">All levels</option>
+<?php foreach (['high', 'medium', 'low'] as $lv) { ?>
+<option value="<?php echo $lv; ?>"<?php echo $level === $lv ? ' selected' : ''; ?>><?php echo ucfirst($lv); ?></option>
+<?php } ?></select></div>
+<div><label for="zfgFrom">Flagged from</label>
+<input type="date" id="zfgFrom" name="from" value="<?php echo zfg_e($fromDate); ?>"></div>
+<div><label for="zfgTo">to</label>
+<input type="date" id="zfgTo" name="to" value="<?php echo zfg_e($toDate); ?>"></div>
+<div><label for="zfgPer">Per page</label>
+<select id="zfgPer" name="per_page"><?php echo $zfgPerPageOptions(); ?></select></div>
 <button type="submit">Search</button>
-<?php if ($q !== '') { ?><a class="zfg-chip" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=' . $filter); ?>">Clear search</a><?php } ?>
+<?php if ($q !== '' || $level !== '' || $fromDate !== '' || $toDate !== '') { ?><a class="zfg-chip" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=queue&status=' . $filter); ?>">Clear search</a><?php } ?>
 </form>
-<p class="zfg-count" data-zfg-count aria-live="polite"></p>
+<?php echo $zfgPager($queueParams, $page, $totalFlags); ?>
 <div class="zfg-table-wrap"><table><thead><tr><th>Order</th><th>Risk</th><th>Customer</th><th>Reasons</th><th>Review</th></tr></thead><tbody>
-<?php if ($rows->EOF) { ?><tr><td colspan="5" class="zfg-empty">No flags here. Clean.</td></tr><?php }
+<?php if ($rows->EOF) { ?><tr><td colspan="5" class="zfg-empty">No flags match this list<?php echo $q !== '' || $level !== '' || $fromDate !== '' || $toDate !== '' ? ' and filter' : ''; ?>. Clean.</td></tr><?php }
 while (!$rows->EOF) {
     $f = $rows->fields;
     $reasons = json_decode((string)$f['reasons'], true) ?: [];
@@ -388,7 +462,7 @@ Void/refund payment automatically<?php echo in_array($pay['gateway'], ['authoriz
 </td></tr>
 <?php $rows->MoveNext(); } ?>
 </tbody></table></div>
-<p class="zfg-empty" data-zfg-noresults hidden>No orders at that risk level on this page.</p>
+<?php echo $zfgPager($queueParams, $page, $totalFlags); ?>
 </div>
 
 <?php } elseif ($tab === 'rules') {
@@ -436,8 +510,7 @@ Void/refund payment automatically<?php echo in_array($pay['gateway'], ['authoriz
         'pts_duplicate' => ['Duplicate total points', 'Same total seen again recently (possible card testing).'],
         'duplicate_hours' => ['Duplicate window (hours)', ''],
         'scan_days_default' => ['Default scan days', 'Pre-filled days on the Scan Orders tab.'],
-        'queue_limit' => ['Review queue rows shown', 'Most flags listed in the Review Queue.'],
-        'audit_limit' => ['Audit rows shown', 'Most audit rows listed.'],
+        'list_per_page' => ['List rows per page', 'Review Queue and Audit Log rows per page (5-200). Both lists page through everything; no cap hides older flags.'],
         'scan_limit' => ['Scan order limit', 'Most orders scored in one scan.'],
         'refunded_status_id' => ['Refunded status ID', 'Order moves here after a successful void/refund. 0 = find the refunded status name below.'],
         'refunded_status_name' => ['Refunded status name', 'Order status name after a successful void/refund.'],
@@ -464,8 +537,8 @@ Void/refund payment automatically<?php echo in_array($pay['gateway'], ['authoriz
              'pts_high_value', 'high_value_amount']],
         ['velocity', 'Velocity & duplicates', 'Repeat attempts in a short window.', false,
             ['pts_velocity', 'velocity_count', 'velocity_hours', 'pts_duplicate', 'duplicate_hours']],
-        ['scan', 'Scan & exemptions', 'Scan defaults and payment methods that are never scored.', false,
-            ['scan_days_default', 'queue_limit', 'audit_limit', 'scan_limit', 'exempt_payment_codes']],
+        ['scan', 'Scan, lists & exemptions', 'Scan defaults, admin list paging, and payment methods that are never scored.', false,
+            ['scan_days_default', 'list_per_page', 'scan_limit', 'exempt_payment_codes']],
         ['refunds', 'Confirm fraud: void / refund', 'When you confirm fraud, automatically void (unsettled) or refund (settled) the Authorize.Net / PayPal charge. The gateway status is checked first, so a retry can never credit twice. Other payment methods get manual instructions.', true,
             ['refunded_status_id', 'refunded_status_name']],
     ];
@@ -612,15 +685,47 @@ no alert emails are sent, and labels are not touched.</div>
 </div>
 
 <?php } elseif ($tab === 'audit') {
-    $rows = $db->Execute("SELECT * FROM " . $t['audit'] . " ORDER BY audit_id DESC LIMIT "
-        . max(1, min(10000, (int)($s['audit_limit'] ?? 200))));
+    $q = trim((string)($_GET['q'] ?? ''));
+    $fromDate = $zfgValidDate($_GET['from'] ?? '');
+    $toDate = $zfgValidDate($_GET['to'] ?? '');
+    $where = ['1=1'];
+    if ($q !== '') {
+        $like = "'%" . zen_db_input($q) . "%'";
+        $where[] = "(admin_name LIKE $like OR action LIKE $like OR detail LIKE $like"
+            . (preg_match('/\d/', $q) ? " OR orders_id = " . (int)preg_replace('/\D+/', '', $q) : '') . ")";
+    }
+    if ($fromDate !== '') $where[] = "date_added >= '" . $fromDate . " 00:00:00'";
+    if ($toDate !== '') $where[] = "date_added <= '" . $toDate . " 23:59:59'";
+    $auditFrom = " FROM " . $t['audit'] . " WHERE " . implode(' AND ', $where);
+    $rc = $db->Execute("SELECT COUNT(*) AS c" . $auditFrom);
+    $totalAudit = $rc->EOF ? 0 : (int)$rc->fields['c'];
+    $page = min(max(1, (int)($_GET['page'] ?? 1)),
+        max(1, (int)ceil($totalAudit / $perPage)));
+    $rows = $db->Execute("SELECT *" . $auditFrom . " ORDER BY audit_id DESC"
+        . " LIMIT " . $perPage . " OFFSET " . (($page - 1) * $perPage));
+    $auditParams = ['tab' => 'audit'];
+    if ($q !== '') $auditParams['q'] = $q;
+    if ($fromDate !== '') $auditParams['from'] = $fromDate;
+    if ($toDate !== '') $auditParams['to'] = $toDate;
+    if (isset($_GET['per_page'])) $auditParams['per_page'] = $perPage;
 ?>
 <div class="zfg-card">
-<div class="zfg-toolbar"><div class="grow"><label for="zfgAuditSearch">Search audit log</label>
-<input type="search" id="zfgAuditSearch" data-zfg-filter placeholder="Who, action, order # or detail…" style="width:100%"></div></div>
-<p class="zfg-count" data-zfg-count aria-live="polite"></p>
+<form method="get" class="zfg-toolbar">
+<input type="hidden" name="cmd" value="zenx_fraud_guard"><input type="hidden" name="tab" value="audit">
+<div class="grow"><label for="zfgAuditSearch">Search audit log</label>
+<input type="search" id="zfgAuditSearch" name="q" value="<?php echo zfg_e($q); ?>" placeholder="Who, action, order # or detail…" style="width:100%"></div>
+<div><label for="zfgAuditFrom">From</label>
+<input type="date" id="zfgAuditFrom" name="from" value="<?php echo zfg_e($fromDate); ?>"></div>
+<div><label for="zfgAuditTo">to</label>
+<input type="date" id="zfgAuditTo" name="to" value="<?php echo zfg_e($toDate); ?>"></div>
+<div><label for="zfgAuditPer">Per page</label>
+<select id="zfgAuditPer" name="per_page"><?php echo $zfgPerPageOptions(); ?></select></div>
+<button type="submit">Search</button>
+<?php if ($q !== '' || $fromDate !== '' || $toDate !== '') { ?><a class="zfg-chip" href="<?php echo zen_href_link(FILENAME_ZENX_FRAUD_GUARD, 'tab=audit'); ?>">Clear search</a><?php } ?>
+</form>
+<?php echo $zfgPager($auditParams, $page, $totalAudit); ?>
 <div class="zfg-table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Order</th><th>Detail</th></tr></thead><tbody>
-<?php if ($rows->EOF) { ?><tr><td colspan="5" class="zfg-empty">Nothing logged yet.</td></tr><?php }
+<?php if ($rows->EOF) { ?><tr><td colspan="5" class="zfg-empty">Nothing logged<?php echo $q !== '' || $fromDate !== '' || $toDate !== '' ? ' matches that search' : ' yet'; ?>.</td></tr><?php }
 while (!$rows->EOF) { $a = $rows->fields; ?>
 <tr data-zfg-row><td><?php echo zfg_e($a['date_added']); ?></td><td><?php echo zfg_e($a['admin_name']); ?></td>
 <td><span class="badge b-type"><?php echo zfg_e($a['action']); ?></span></td>
@@ -628,7 +733,7 @@ while (!$rows->EOF) { $a = $rows->fields; ?>
 <td><?php echo zfg_e($a['detail']); ?></td></tr>
 <?php $rows->MoveNext(); } ?>
 </tbody></table></div>
-<p class="zfg-empty" data-zfg-noresults hidden>No audit entries match that search.</p>
+<?php echo $zfgPager($auditParams, $page, $totalAudit); ?>
 </div>
 
 <?php } else { ?>
@@ -668,7 +773,7 @@ held order just because the customer is in a hurry.</p>
       if (!window.confirm(f.getAttribute('data-confirm'))) e.preventDefault();
     });
   });
-  // Client-side search/filter for list tabs (blocklist, audit) + queue level.
+  // Client-side search/filter for the blocklist tab (queue/audit search server-side).
   var filter = document.querySelector('[data-zfg-filter]');
   var level = document.querySelector('[data-zfg-level]');
   var rows = Array.prototype.slice.call(document.querySelectorAll('[data-zfg-row]'));

@@ -57,6 +57,17 @@ is cleared and the order released to Processing.
 - GPL v2. Data tables are kept on uninstall.
 
 
+## v1.1.7 (2026-12-30)
+
+Admin list pagination: the Review Queue opens on **Open** flags
+(highest risk first), with Cleared, Confirmed, **Archived (reviewed)**
+and All as counted chips and tiles. Search, risk-level and
+flagged-date filters; the Audit Log searches and pages the same way.
+New **List rows per page** Rules setting (default 25; 10/25/50/100 in
+the filter) replaces the old queue/audit row caps, so every flag and
+audit row is reachable by paging. Blocklist, banner, snooze, scoring
+and refund behaviour unchanged; nothing is deleted.
+
 ## v1.1.6 (2026-12-30)
 
 Hardcoded values moved to Rules settings, defaults shown beside each field: disposable and free email domain lists, free-email minimum amount (blank reuses the first-order amount), held/release/refunded status names (used when the status ID setting is 0), gateway-held order-history phrase (blank skips the history match), Review Queue/Audit/Scan list limits, postcode compare length, alert email subject/body templates (`{order_id}`, `{level}`, `{score}`, `{customer_name}`, `{customer_email}`, `{total}`, `{reasons}`, `{held_status_name}`, `{release_status_name}`) and the two shipping label-block messages. Also fixed the Orders banner query (flags key is `flag_id`, was `id` - the banner fatalled instead of rendering). AVS/CVV response-code sets and the gateway void/refund protocol are unchanged.
